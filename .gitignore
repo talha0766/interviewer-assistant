@@ -1,0 +1,24 @@
+# Secrets and local settings
+.env
+.env.*
+.secret_key
+
+# Data from interviews (candidates' names, resumes, transcripts, recordings)
+interviews.db
+interviews.db-*
+*.db
+debug/
+last_answer.*
+uploads/
+
+# Kokoro voice models (hundreds of MB; download them separately, see README)
+models/
+
+# Python / editor clutter
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.idea/

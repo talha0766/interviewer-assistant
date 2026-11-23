@@ -1,0 +1,306 @@
+"""SQLite storage for interview sessions, questions, transcript segments and AI artifacts."""
+import json
+import sqlite3
+import threading
+import time
+
+from . import config
+
+DB_PATH = config.DB_PATH
+_lock = threading.Lock()
+
+
+def _conn():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with _lock, _conn() as c:
+        c.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                candidate_name TEXT, role_title TEXT, company TEXT, company_info TEXT,
+                job_description TEXT, resume_text TEXT, created_at REAL
+            );
+            CREATE TABLE IF NOT EXISTS questions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER, kind TEXT, payload TEXT, asked INTEGER DEFAULT 0, created_at REAL
+            );
+            CREATE TABLE IF NOT EXISTS segments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER, speaker TEXT, text TEXT, t_start REAL, source TEXT, created_at REAL
+            );
+            -- uploaded files; kind = jd | company | resume | other (portfolio, take-home, earlier-round notes...)
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER, kind TEXT, filename TEXT, text TEXT, created_at REAL
+            );
+            -- notes / skills / scorecard: one JSON blob per session per kind
+            CREATE TABLE IF NOT EXISTS artifacts (
+                session_id INTEGER, kind TEXT, payload TEXT, updated_at REAL,
+                PRIMARY KEY (session_id, kind)
+            );
+            -- interview links for candidates (services/access.py): token in the URL, the job and settings in payload
+            CREATE TABLE IF NOT EXISTS links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                token TEXT UNIQUE, payload TEXT, active INTEGER DEFAULT 1, created_at REAL
+            );
+            """
+        )
+
+
+# ---------- sessions ----------
+def create_session(**fields):
+    with _lock, _conn() as c:
+        # reuse the lowest free interview number (AUTOINCREMENT alone never gives a deleted number back)
+        used = {r[0] for r in c.execute("SELECT id FROM sessions")}
+        sid = 1
+        while sid in used:
+            sid += 1
+        for table in ("documents", "questions", "segments", "artifacts"):  # leftovers from before delete_session cleaned up
+            c.execute(f"DELETE FROM {table} WHERE session_id=?", (sid,))
+        c.execute(
+            "INSERT INTO sessions (id, candidate_name, role_title, company, company_info, job_description, resume_text, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (sid, fields.get("candidate_name"), fields.get("role_title"), fields.get("company"),
+             fields.get("company_info"), fields.get("job_description"), fields.get("resume_text"), time.time()),
+        )
+        return sid
+
+
+DOC_FIELD = {"jd": "job_description", "company": "company_info", "resume": "resume_text", "other": "extra_docs"}
+
+
+PASTED_FIELDS = ("candidate_name", "role_title", "company", "company_info", "job_description", "resume_text")
+
+
+def get_session_row(sid):
+    """The interview's own fields as typed or pasted when it was created (no uploaded documents merged in)."""
+    with _conn() as c:
+        row = c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+    return dict(row) if row else None
+
+
+def update_session(sid, **fields):
+    """Change typed / pasted fields (see PASTED_FIELDS)."""
+    fields = {k: v for k, v in fields.items() if k in PASTED_FIELDS}
+    if not fields:
+        return
+    with _lock, _conn() as c:
+        c.execute(f"UPDATE sessions SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), sid))
+
+
+def get_session(sid):
+    """Session row with every uploaded document merged into its field (pasted text first, then files)."""
+    with _conn() as c:
+        row = c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+        if not row:
+            return None
+        docs = c.execute("SELECT kind, filename, text FROM documents WHERE session_id=? ORDER BY id", (sid,)).fetchall()
+    s = dict(row)
+    s["extra_docs"] = ""
+    for d in docs:
+        field = DOC_FIELD.get(d["kind"], "extra_docs")
+        s[field] = ((s.get(field) or "") + f"\n\n--- {d['filename']} ---\n{d['text']}").strip()
+    return s
+
+
+def add_document(sid, kind, filename, text):
+    with _lock, _conn() as c:
+        return c.execute(
+            "INSERT INTO documents (session_id, kind, filename, text, created_at) VALUES (?,?,?,?,?)",
+            (sid, kind, filename, text, time.time()),
+        ).lastrowid
+
+
+def list_documents(sid):
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, kind, filename, length(text) AS chars, created_at FROM documents WHERE session_id=? ORDER BY id",
+            (sid,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_document(doc_id):
+    with _lock, _conn() as c:
+        c.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+
+
+def delete_session(sid):
+    """Removes the interview and everything recorded for it (documents, questions, transcript, notes, scores)."""
+    with _lock, _conn() as c:
+        for table in ("documents", "questions", "segments", "artifacts"):
+            c.execute(f"DELETE FROM {table} WHERE session_id=?", (sid,))
+        c.execute("DELETE FROM sessions WHERE id=?", (sid,))
+
+
+def list_sessions():
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, candidate_name, role_title, company, created_at FROM sessions ORDER BY id DESC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+# ---------- interview links ----------
+def _link(row):
+    return {"id": row["id"], "token": row["token"], "active": bool(row["active"]), "created_at": row["created_at"],
+            **json.loads(row["payload"] or "{}")}
+
+
+def add_link(token, payload):
+    with _lock, _conn() as c:
+        cur = c.execute("INSERT INTO links (token, payload, active, created_at) VALUES (?,?,1,?)",
+                        (token, json.dumps(payload), time.time()))
+        return cur.lastrowid
+
+
+def list_links():
+    with _conn() as c:
+        return [_link(r) for r in c.execute("SELECT * FROM links ORDER BY id DESC")]
+
+
+def get_link(link_id=None, token=None):
+    with _conn() as c:
+        r = c.execute("SELECT * FROM links WHERE " + ("id=?" if link_id is not None else "token=?"),
+                      (link_id if link_id is not None else token,)).fetchone()
+    return _link(r) if r else None
+
+
+def update_link(link_id, active=None, payload=None):
+    with _lock, _conn() as c:
+        if active is not None:
+            c.execute("UPDATE links SET active=? WHERE id=?", (1 if active else 0, link_id))
+        if payload is not None:
+            c.execute("UPDATE links SET payload=? WHERE id=?", (json.dumps(payload), link_id))
+
+
+def delete_link(link_id):
+    with _lock, _conn() as c:
+        c.execute("DELETE FROM links WHERE id=?", (link_id,))
+
+
+# ---------- questions ----------
+def add_questions(sid, kind, items):
+    now = time.time()
+    with _lock, _conn() as c:
+        ids = []
+        for it in items:
+            cur = c.execute(
+                "INSERT INTO questions (session_id, kind, payload, created_at) VALUES (?,?,?,?)",
+                (sid, kind, json.dumps(it), now),
+            )
+            ids.append(cur.lastrowid)
+        return ids
+
+
+def get_questions(sid, kind=None):
+    q = "SELECT * FROM questions WHERE session_id=?"
+    args = [sid]
+    if kind:
+        q += " AND kind=?"
+        args.append(kind)
+    with _conn() as c:
+        rows = c.execute(q + " ORDER BY id", args).fetchall()
+    return [{**json.loads(r["payload"]), "id": r["id"], "kind": r["kind"], "asked": bool(r["asked"])} for r in rows]
+
+
+def get_question(qid):
+    with _conn() as c:
+        r = c.execute("SELECT * FROM questions WHERE id=?", (qid,)).fetchone()
+    return {**json.loads(r["payload"]), "id": r["id"], "kind": r["kind"], "session_id": r["session_id"]} if r else None
+
+
+def update_question(qid, **fields):
+    """Merge fields into a question's JSON payload (model answer, ask marks, evaluation)."""
+    with _lock, _conn() as c:
+        r = c.execute("SELECT payload FROM questions WHERE id=?", (qid,)).fetchone()
+        if not r:
+            return
+        p = json.loads(r["payload"])
+        p.update(fields)
+        c.execute("UPDATE questions SET payload=? WHERE id=?", (json.dumps(p), qid))
+
+
+def delete_question(qid):
+    with _lock, _conn() as c:
+        c.execute("DELETE FROM questions WHERE id=?", (qid,))
+
+
+def clear_questions(sid, kind, keep_asked=True):
+    """Delete a session's questions of one kind ('generated' / 'followup'); asked ones are kept by default
+    because their grades and ask-marks belong to the interview record. Returns how many were removed."""
+    q = "DELETE FROM questions WHERE session_id=? AND kind=?" + (" AND asked=0" if keep_asked else "")
+    with _lock, _conn() as c:
+        return c.execute(q, (sid, kind)).rowcount
+
+
+def mark_asked(qid, asked=True):
+    with _lock, _conn() as c:
+        c.execute("UPDATE questions SET asked=? WHERE id=?", (int(asked), qid))
+
+
+# ---------- transcript ----------
+def add_segments(sid, segments, source):
+    """Stores transcript lines; returns their ids (in order)."""
+    now, ids = time.time(), []
+    with _lock, _conn() as c:
+        for s in segments:
+            cur = c.execute(
+                "INSERT INTO segments (session_id, speaker, text, t_start, source, created_at) VALUES (?,?,?,?,?,?)",
+                (sid, s["speaker"], s["text"], s["t_start"], source, now),
+            )
+            ids.append(cur.lastrowid)
+    return ids
+
+
+def get_segments(sid, since_id=0):
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT * FROM segments WHERE session_id=? AND id>? ORDER BY t_start, id", (sid, since_id)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_speaker(seg_id, speaker):
+    with _lock, _conn() as c:
+        c.execute("UPDATE segments SET speaker=? WHERE id=?", (speaker, seg_id))
+
+
+def transcript_text(sid, last_n=None, ids=False):
+    """The transcript as text. ids=True prefixes each line with its segment id, "[#12 03:15] Candidate: ...",
+    so Gemini can point at the lines its judgement rests on (evidence links)."""
+    segs = get_segments(sid)
+    if last_n:
+        segs = segs[-last_n:]
+    return "\n".join(seg_line(s, ids) for s in segs)
+
+
+def seg_line(s, ids=True):
+    tag = f"#{s['id']} {_mmss(s['t_start'])}" if ids else _mmss(s["t_start"])
+    return f"[{tag}] {s['speaker']}: {s['text']}"
+
+
+def _mmss(t):
+    t = int(t or 0)
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
+# ---------- artifacts (notes, skills, scorecard, notes_cursor) ----------
+def set_artifact(sid, kind, payload):
+    with _lock, _conn() as c:
+        c.execute(
+            "INSERT INTO artifacts (session_id, kind, payload, updated_at) VALUES (?,?,?,?)"
+            " ON CONFLICT(session_id, kind) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",
+            (sid, kind, json.dumps(payload), time.time()),
+        )
+
+
+def get_artifact(sid, kind):
+    with _conn() as c:
+        r = c.execute("SELECT payload FROM artifacts WHERE session_id=? AND kind=?", (sid, kind)).fetchone()
+    return json.loads(r["payload"]) if r else None

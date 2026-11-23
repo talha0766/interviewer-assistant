@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your interview results</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='candidate.css') }}">
+</head>
+<body>
+<main class="cand card">
+  <h1>Your interview results</h1>
+  <p class="muted">{{ s.role_title }}{% if s.company %} · {{ s.company }}{% endif %}{% if name %} · {{ name }}{% endif %}</p>
+  {% if not card %}
+    <p>Your results aren't ready yet{% if s %}, or the interview ended before any answer could be scored{% endif %}.
+      If you just finished, wait a moment and refresh this page.</p>
+  {% else %}
+    <div class="scores">
+      <div class="big"><span>{{ card.overall_score }}</span><small>/ 100 overall</small></div>
+      {% if card.technical_score %}<div><span>{{ card.technical_score }}</span><small>/ 5 technical</small></div>{% endif %}
+      {% if card.communication_score %}<div><span>{{ card.communication_score }}</span><small>/ 5 communication</small></div>{% endif %}
+    </div>
+    {% if card.competencies %}
+      <table class="comp">{% for c in card.competencies %}<tr><td>{{ c.name }}</td><td>{{ c.score }} / 5</td></tr>{% endfor %}</table>
+    {% endif %}
+    {% if card.feedback %}<h2>Overall feedback</h2><p>{{ card.feedback }}</p>{% endif %}
+    {% if card.strengths %}<h2>Strengths</h2><ul>{% for p in card.strengths %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+    {% if card.improve %}<h2>What to improve</h2><ul>{% for p in card.improve %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+    {% if card.next_steps %}<h2>Suggested next steps</h2><ul>{% for p in card.next_steps %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
+  {% endif %}
+  <p class="muted small">Thank you for taking the interview. You can close this page.</p>
+</main>
+</body>
+</html>

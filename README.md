@@ -1,0 +1,106 @@
+# Interview Assistant (Flask + Gemini)
+
+A web app the interviewer runs during the interview. It covers:
+
+| # | Feature | Where |
+|---|---|---|
+| 1 | Questions from the JD, the company and each resume | `server/ai/questions.py` |
+| 2 | Follow-up questions from what the candidate just said (manual or auto every ≥30 s) | `server/ai/questions.py` |
+| 3 | Live transcription in 15 s chunks, or an uploaded recording | `server/ai/audio.py` + `static/js/workspace/recording.js` |
+| 4 | Speaker ID: **online** mode uses your mic as the Interviewer and the call tab as the Candidate (exact). **In-person** mode has Gemini tell the speakers apart from what they say. Click a speaker label to correct it. | `server/ai/audio.py` `transcribe(source=mic/tab/room)` |
+| 5 | Running notes, updated in the background as the candidate speaks | `server/services/notes.py` |
+| 6 | Skills: level shown (0–5), where the evidence came from, which JD requirements are matched or missing | `server/ai/assessment.py` |
+| 7–8 | Scorecard: overall score, hire recommendation, competencies with evidence, technical level, strengths, weaknesses, feedback for the candidate and for the hiring team. Download it as a Markdown report. | `server/ai/assessment.py`, `server/services/report.py` |
+| 9 | Coding round: LeetCode (search by topic), Codewars (official API), Techie Delight (each page checked). Gemini picks the topics; problems that can't be found are dropped. | `server/coding_sources.py` |
+
+## Run
+```bash
+pip install -r requirements.txt        # also needs ffmpeg on PATH (brew install ffmpeg)
+cp .env.example .env                   # add GEMINI_API_KEY and ADMIN_PASSWORD
+python app.py                          # http://localhost:5050  (use Chrome)
+```
+
+## Admin side and interview links
+Everything on this page (the workspace, question generator, notes, coverage, Integrity tab, reports, mock interview
+settings, meeting controls, bot) is the **admin side**: sign in with `ADMIN_PASSWORD` from `.env`. The login lasts
+`ADMIN_HOURS` (default 12). The cookie is signed with `.secret_key`, made on first start: keep it private like `.env`.
+
+Candidates never see the admin side. In **🔗 Interview links** you create a link with the job and the interview
+settings (interviewer, number of questions, follow-ups, coding, optional expiry date and number of candidates) and
+send it. The candidate opens it, enters their name and email, uploads their resume, agrees to how it works, and takes
+the interview with the virtual interviewer. At the end they see their scores, strengths, what to improve and overall
+feedback, nothing else: their browser never receives model answers, hiring notes, the recommendation or integrity
+flags. Each one shows up here as its own interview (marked 🔗 in the list) with everything.
+
+For candidates outside your network, use the tunnel address (`bash tunnel.sh`) as the links page's public address.
+
+## Using it
+1. **+ New interview** → company, role, company info, JD, then one or more resumes. Each resume becomes its own interview.
+2. **Generate** questions. Click **Ask now** on the question you're asking; follow-ups are generated for that question.
+3. Tick the consent box, then **Start recording**.
+   - *Online call*: Chrome asks you to share a tab. Pick the Meet/Zoom/Teams tab and turn on **Share tab audio**.
+   - *In-person*: one mic picks up both people.
+4. Notes fill in automatically. Use **Evaluate & score** at the end, then **Download report**.
+
+## Mock interview (practice mode)
+Open an interview and click **🎙 Mock interview**. A simple 2D avatar asks this interview's unasked questions out loud (or generates new ones from the JD and your resume). You answer into your mic, and after each answer you get a grade, coaching, a stronger example answer, and **Try again**. The avatar asks follow-ups, and at the end it writes a practice scorecard.
+- **Voice:** *Kokoro* (default) runs on your computer in the browser. It's free and needs no API calls; the model (~90 MB) downloads once from Hugging Face and the browser keeps it. *Gemini* voices use your API key (`GEMINI_TTS_MODEL`, default `gemini-3.8-flash-tts`). If Kokoro fails, the app uses Gemini; if Gemini also fails, it uses the browser's own voice.
+- **Lip sync:** `static/js/mock/avatar2d.js` picks one of six mouth drawings from how loud the voice is at each moment. To change the look, edit the SVG in that file.
+- Answers end when you press **Done** / Space, or after a pause (set in Settings).
+- Opening the mock page marks that interview as *practice*, so its scorecard is written as coaching for you.
+
+### 3D interviewers
+Settings → **Interviewer** offers four 3D people (TalkingHead, from the avatar-3d app) or the simple 2D cartoon.
+3D ones talk with real lip sync, blink, gesture, wave hello and give a thumbs-up for strong answers. View
+(head / chest / waist / full body), background (office / living room / plain) and a lip-sync offset slider
+(for Bluetooth headphones) are in Settings too.
+- **Voice:** Kokoro runs on this server (`server/voice/kokoro.py`) and also works out the timed mouth shapes
+  (`server/voice/visemes.py`, copied from avatar-3d). It needs `pip install kokoro-onnx numpy` and the model files:
+  drag avatar-3d's `models` folder into this project, or set `KOKORO_MODELS_DIR` in `.env` to where it is.
+  Without them the 3D interviewers use a Gemini voice with rougher lip sync from the text.
+- Names and voices: `NAME_AVATARSDK=…`, `VOICE_AVATARSDK=am_michael` etc. in `.env` (same as avatar-3d).
+- Licences (`static/avatar3d/avatars/LICENSES.txt`): only `mpfb.glb` is free for commercial use.
+
+## Exact lip sync for the 3D interviewers
+Kokoro models from kokoro-onnx's **model-files-v1.1** release report when each sound is spoken, so the mouth moves
+exactly with the voice (the same idea as HeadTTS). Older models don't, and the timing is estimated from the audio.
+1. `pip install -U "kokoro-onnx>=0.6.1"` (in the .venv)
+2. Download `kokoro-v1.0.onnx` (326 MB) from https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1
+   into the `models` folder, next to `voices-v1.0.bin`. It is picked automatically and runs faster than the int8 file.
+3. Restart. The terminal says `voice ready, exact lip sync`.
+The Lip sync slider in the mock's Settings still shifts the timing if your speakers add a delay.
+
+## Code layout
+`python app.py` still starts everything. The code is split into small modules, one area per file:
+
+```
+app.py                     starts the server (create_app from server/)
+overlay.py                 the pinned see-through overlay window (pywebview)
+server/
+  config.py                every setting, read from .env
+  db.py  extract.py  coding_sources.py
+  ai/                      Gemini: client.py (call + backup model), schemas.py, prompts.py,
+                           questions.py, audio.py, assessment.py, coding.py, speech.py
+  voice/                   kokoro.py + visemes.py (3D interviewers' voice and mouth shapes)
+  services/                grading.py, notes.py, recording.py, report.py, mock.py, bot.py, integrity.py
+  routes/                  Flask blueprints: pages, sessions, questions, transcript, analysis, mock, bot, voice, integrity
+templates/                 index.html, overlay.html, mock.html, mock_controls.html, check.html
+static/
+  style.css  mock.css  overlay.css
+  js/common/               dom.js, api.js, render.js, recorder.js (shared by every page)
+  js/workspace/            main.js + state, render, sessions, questions, recording, screen, windows
+  js/overlay/main.js
+  js/mock/                 main.js + state, settings, interviewer, avatar2d, voice, kokoro-worker,
+                           listen, flow, feedback, ui, namecard (bot), integrity + controls_integrity
+  js/integrity/            face.js (MediaPipe face checks), check.js (the candidate's camera page)
+  avatar3d/                TalkingHead 3D interviewers (unchanged)
+```
+The browser files are plain ES modules (no build step). In the mock page's console, `window.mock` gives you
+`S` (state), `av` (the interviewer) and `showProblem()`.
+
+## Notes
+- Models are set in `.env`. The default is `gemini-3.5-flash` for everything. Any Gemini model that accepts audio works for transcription.
+- LeetCode's GraphQL endpoint is unofficial and may change. If it fails, the app shows a link to the topic page instead of failing.
+- Only titles, metadata and links to coding problems are shown, not the full problem text.
+- Recording laws differ by place. Always get the candidate's consent and tell them AI is being used.
+- Treat the scorecard as decision support, not the decision itself. The prompts tell Gemini to use only evidence and to ignore protected characteristics.

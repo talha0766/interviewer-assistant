@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Interview Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    .narrow { max-width: 380px; margin: 12vh auto; } .narrow h1 { font-size: 20px; margin: 0 0 12px; }
+    .narrow input { width: 100%; box-sizing: border-box; margin: 6px 0 12px; } .err { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <form class="card narrow" method="post" action="/login">
+    <h1>Interview Assistant · admin</h1>
+    <label>Password<input type="password" name="password" autofocus autocomplete="current-password"></label>
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if error %}<p class="err">{{ error }}</p>{% endif %}
+    <button type="submit">Sign in</button>
+  </form>
+</body>
+</html>

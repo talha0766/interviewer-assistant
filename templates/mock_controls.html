@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interviewer controls</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mock.css') }}">
+</head>
+<body class="controls-page" data-sid="{{ sid }}">
+  <header class="ctl-head">
+    <b>🎛 Interviewer controls</b>
+    <span id="link" class="pill">connecting…</span>
+  </header>
+  <main class="ctl">
+    <p class="hint">Only you see this window. The candidate sees the interviewer tab you present in the meeting.</p>
+
+    <section class="ctl-now">
+      <div id="question" class="ctl-q"></div>
+      <div id="status" class="ctl-status">Waiting for the mock interview tab…</div>
+      <div id="caption" class="ctl-caption"></div>
+      <div id="timer" class="ctl-timer"></div>
+    </section>
+
+    <section class="ctl-buttons">
+      <button id="startNow" class="hidden" title="Starts the interview (a bot also starts by itself when someone speaks)">▶ Start the interview now</button>
+      <button id="done" disabled>✓ Done answering</button>
+      <button id="repeat" class="ghost" disabled>↻ Repeat question</button>
+      <button id="skip" class="ghost" disabled>Skip</button>
+      <button id="next" class="hidden">Next question →</button>
+      <button id="retry" class="ghost hidden">↻ Try again</button>
+    </section>
+
+    <section id="codeBox" class="ctl-code">
+      <div class="row ctl-code-head">
+        <b>Candidate's code / typed answer</b>
+        <span id="codeNote" class="hint"></span>
+      </div>
+      <textarea id="code" spellcheck="false"
+        placeholder="Paste the candidate's code here (for example from the meeting chat). It goes in with their answer when you press Done."></textarea>
+      <div class="row" id="readRow">
+        <button id="readScreen" class="ghost" title="Reads the code from the candidate's shared screen (or the chat panel) in the meeting tab">📷 Read code from the meeting</button>
+        <span class="hint">or paste a screenshot here (⌘V)</span>
+      </div>
+    </section>
+
+    <section id="integ" class="ctl-integ">
+      <div class="row"><b>Integrity checks</b>
+        <span id="igMeet" class="pill">meeting video: not watched</span>
+        <span id="igCam" class="pill">camera link: not opened</span></div>
+      <div class="row">
+        <input id="igPublic" placeholder="tunnel address: https://….trycloudflare.com">
+        <button id="igLink" class="ghost tiny" title="A link for the candidate to open next to the meeting: their webcam is checked in their browser">🔗 Copy candidate link</button>
+      </div>
+      <div id="igNote" class="hint"></div>
+      <div id="igNow" class="ig-now"></div>
+      <ul id="igList" class="ig-list"></ul>
+      <div id="igSnaps" class="ig-snaps" title="Snapshots (phone, more than one person): click one to open it full size"></div>
+    </section>
+
+    <section class="ctl-bottom row">
+      <label class="inline" id="viewRow"><input type="checkbox" id="view"> Interviewer only (what the candidate sees)</label>
+      <button id="end" class="ghost danger">End interview</button>
+    </section>
+  </main>
+  <script type="module" src="{{ url_for('static', filename='js/mock/controls.js') }}"></script>
+</body>
+</html>

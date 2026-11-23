@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview camera check</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    body { max-width: 620px; margin: 0 auto; padding: 24px 16px; line-height: 1.5; }
+    h1 { font-size: 22px; margin: 0 0 6px; }
+    .card { margin: 14px 0; }
+    .card ul { margin: 6px 0; padding-left: 20px; }
+    #preview { width: 220px; border-radius: 10px; background: #111; transform: scaleX(-1); display: block; }
+    .state { font-weight: 600; } .state.ok { color: var(--good); } .state.bad { color: var(--bad); }
+    .mute { color: var(--mute); font-size: 13px; }
+    #now { min-height: 1.5em; }
+  </style>
+</head>
+<body data-sid="{{ sid }}">
+  <h1>Interview camera check</h1>
+  <p class="mute">Keep this page open during your interview, next to the meeting.</p>
+
+  <section id="consent" class="card">
+    <b>What this does</b>
+    <ul>
+      <li>Uses your camera to check that your face is visible, that you are the only person in view, and where you
+        are looking (for example, often looking to one side).</li>
+      <li>Notes if the camera is covered, a phone is in view, or a second monitor is connected.</li>
+      <li><b>Your video stays on your computer.</b> It is analysed in this browser and is not recorded or sent. Only
+        short notes (like "looked away for 5 seconds at 12:04") go to the interviewer.</li>
+      <li>One exception: if a phone or another person seems (or might seem) to be in view, <b>a still picture of that
+        moment</b> is sent to the interviewer, so they can check whether it really was.</li>
+      <li>The notes are for the interviewer to review. Nothing is decided automatically.</li>
+    </ul>
+    <p class="mute">Your browser will ask to use the camera. Closing this page stops the check (the interviewer
+      will see that it stopped).</p>
+    <div class="row">
+      <button id="agree">I agree, start the camera check</button>
+    </div>
+    <div id="err" class="state bad"></div>
+  </section>
+
+  <section id="running" class="card hidden">
+    <div class="row">
+      <video id="preview" muted playsinline autoplay></video>
+      <div>
+        <div id="state" class="state">Starting…</div>
+        <div id="now" class="mute"></div>
+        <p class="mute">You can switch to the meeting now. Leave this page open (a separate window works best).</p>
+        <button id="stop" class="ghost tiny">Stop the check</button>
+      </div>
+    </div>
+  </section>
+  <script type="module" src="{{ url_for('static', filename='js/integrity/check.js') }}"></script>
+</body>
+</html>

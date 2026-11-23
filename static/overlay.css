@@ -1,0 +1,29 @@
+/* Floating overlay (templates/overlay.html) */
+  :root { --a: .82; }
+  html, body { margin:0; height:100%; background:transparent; }
+  body { font:13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color:#eef1f7;
+         background:rgba(18,22,31,var(--a)); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 10px; background:rgba(255,255,255,.06); cursor:move; user-select:none; }
+  .bar b { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar input { width:70px; cursor:pointer; }
+  .x { background:none; border:0; color:#aab; font-size:16px; cursor:pointer; padding:0 2px; }
+  main { overflow:auto; padding:10px; flex:1; }
+  h5 { margin:12px 0 4px; font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:#8f99b0; }
+  .cur { font-weight:600; font-size:14px; }
+  ul { margin:4px 0; padding-left:16px; } li { margin:2px 0; }
+  details summary { cursor:pointer; color:#9fb3ff; font-size:12px; }
+  .model { color:#cfd6e6; font-size:12.5px; }
+  button.b { font:inherit; font-size:12px; border:1px solid #5b7cfa; background:#2f5bea; color:#fff; border-radius:6px; padding:3px 9px; cursor:pointer; }
+  button.g { background:transparent; color:#9fb3ff; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .fu { padding:6px 8px; border-radius:6px; background:rgba(255,255,255,.06); margin:4px 0; cursor:pointer; }
+  .fu:hover { background:rgba(91,124,250,.25); }
+  .eval { border-left:3px solid #888; padding:4px 8px; margin-top:6px; background:rgba(255,255,255,.05); font-size:12.5px; }
+  .v-strong { border-color:#3ecf7a; } .v-adequate { border-color:#e5b03b; } .v-weak, .v-incorrect { border-color:#ef5b5b; }
+  .seg { font-size:12px; margin:3px 0; color:#cfd6e6; } .seg b { color:#9fb3ff; } .seg.Candidate b { color:#7fe0a6; }
+  .flag { color:#ff9c9c; }
+  .muted { color:#8f99b0; font-style:italic; }
+.hidden { display:none; }
+.probe { color:#c9b3ff; text-transform:uppercase; font-size:10px; letter-spacing:.05em; }
+.req.not_tested { color:#ff9b9b; } .req.mentioned { color:#ffd27a; }
+#timing small { font-size:11px; }

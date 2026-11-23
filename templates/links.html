@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview links · Interview Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='links.css') }}">
+</head>
+<body>
+<header>
+  <h1>Interview links</h1>
+  <a class="ghost btn" href="/">← Workspace</a>
+  <span id="toast"></span>
+  <a class="ghost btn logout" href="/logout">Log out</a>
+</header>
+<main class="links">
+  <section class="card">
+    <h2>New interview link</h2>
+    <p class="hint">A candidate opens the link, enters their name and email, uploads their resume and takes the interview.
+      They see their scores and feedback; everything else stays here.</p>
+    <form id="linkForm">
+      <div class="grid2">
+        <label>Role<input name="role_title" placeholder="e.g. Backend Engineer" maxlength="200"></label>
+        <label>Company<input name="company" maxlength="200"></label>
+      </div>
+      <label>Job description<textarea name="job_description" rows="6" placeholder="Paste it here, or upload a file below"></textarea></label>
+      <label class="file">or upload it<input type="file" name="jd_files" accept="{{ accept }}" multiple></label>
+      <details><summary class="hint">About the company (optional)</summary>
+        <textarea name="company_info" rows="3"></textarea></details>
+      <h3>Interview</h3>
+      <div class="grid3">
+        <label>Interviewer
+          <select name="sInterviewer" id="lInterviewer">
+            <option value="3d:avatarsdk">{{ av3d.names.avatarsdk }} (3D, man)</option>
+            <option value="3d:avaturn">{{ av3d.names.avaturn }} (3D, woman)</option>
+            <option value="3d:brunette" selected>{{ av3d.names.brunette }} (3D, woman)</option>
+            <option value="3d:mpfb">{{ av3d.names.mpfb }} (3D, woman)</option>
+            <option value="2d">Simple 2D cartoon</option>
+          </select></label>
+        <label class="only2d">Voice
+          <select name="sVoice">
+            <option value="kokoro:af_heart">Heart (US)</option><option value="kokoro:am_michael">Michael (US)</option>
+            <option value="kokoro:bf_emma">Emma (UK)</option><option value="kokoro:bm_george">George (UK)</option>
+            <option>Kore</option><option>Charon</option></select></label>
+        <label class="only3d">View
+          <select name="sView"><option value="head">Head</option><option value="upper" selected>Chest up</option>
+            <option value="mid">Waist up</option></select></label>
+        <label class="only3d">Background
+          <select name="sBackground"><option value="office" selected>Office</option><option value="room">Living room</option>
+            <option value="plain">Plain</option></select></label>
+        <label>Questions<input name="sCount" type="number" value="6" min="1" max="20"></label>
+        <label>Follow-ups per question
+          <select name="sFollow"><option value="0">none</option><option value="1" selected>up to 1</option><option value="2">up to 2</option></select></label>
+      </div>
+      <label class="inline"><input type="checkbox" name="sCover" value="1" checked> Follow the job requirements (ask about untested ones)</label>
+      <label class="inline"><input type="checkbox" name="sCaptions" value="1" checked> Show captions</label>
+      <label class="inline"><input type="checkbox" name="sCoding" value="1"> End with a coding problem
+        <select name="sCodingLevel"><option value="easy">easy</option><option value="medium" selected>medium</option><option value="hard">hard</option></select></label>
+      <h3>Integrity</h3>
+      <label class="inline"><input type="checkbox" name="sRequireCamera" value="1" checked> Require a camera
+        <span class="hint">(no camera = can't start; untick for someone without one)</span></label>
+      <label class="inline"><input type="checkbox" name="sRequireFullscreen" value="1"> Run in full screen
+        <span class="hint">(leaving it is flagged)</span></label>
+      <h3>Limits (optional)</h3>
+      <div class="grid3">
+        <label>Expires after<input name="expires" type="date"></label>
+        <label>Number of candidates<input name="max_uses" type="number" min="1" placeholder="no limit"></label>
+      </div>
+      <div class="row"><button type="submit" id="createBtn">Create link</button><span id="formMsg" class="hint"></span></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="row"><h2>Links</h2>
+      <label class="base">Public address (for the copied links)
+        <input id="base" placeholder="https://something.trycloudflare.com"></label></div>
+    <div id="list"><p class="empty">No links yet.</p></div>
+  </section>
+</main>
+<script type="module" src="{{ url_for('static', filename='js/admin/links.js') }}"></script>
+</body>
+</html>

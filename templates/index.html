@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <h1>Interview Assistant</h1>
+  <select id="sessionSelect"><option value="">— select interview —</option></select>
+  <button id="newBtn" class="ghost">+ New interview</button>
+  <button id="floatBtn" class="ghost" title="Compact always-on-top window">⧉ Float overlay</button>
+  <button id="mockBtn" class="ghost" title="Practise: an AI interviewer asks this interview's questions out loud and you answer">🎙 Mock interview</button>
+  <a class="ghost btn" href="/links" title="Links candidates open to take the interview by themselves">🔗 Interview links</a>
+  <span id="toast"></span>
+  <a class="ghost btn" href="/logout" style="margin-left:auto">Log out</a>
+</header>
+
+<!-- ============ setup ============ -->
+<section id="setup" class="card hidden">
+  <h2>New interview</h2>
+  <form id="setupForm">
+    <div class="grid2">
+      <label>Company<input name="company" placeholder="Acme Corp"></label>
+      <label>Role title<input name="role_title" placeholder="Senior Backend Engineer"></label>
+    </div>
+    <p class="hint">Files: PDF (including scanned), DOCX, PPTX, TXT/MD, HTML, or images (PNG/JPG). Select several at once.</p>
+    <label>About the company: paste text…
+      <textarea name="company_info" rows="3" placeholder="Mission, products, culture, tech stack"></textarea></label>
+    <label>…and/or company documents (about page, values, engineering blog, product overview)
+      <input type="file" name="company_files" multiple accept="{{ accept }}"></label>
+    <label>Job description: paste text…
+      <textarea name="job_description" rows="6"></textarea></label>
+    <label>…and/or job description files (posting, competency framework, team overview)
+      <input type="file" name="jd_files" multiple accept="{{ accept }}"></label>
+    <label>Candidate resumes. Each file becomes its own interview.
+      <input type="file" name="resumes" multiple accept="{{ accept }}"></label>
+    <label>Other candidate materials, optional (portfolio, cover letter, take-home, notes from earlier rounds). Attached to every interview above.
+      <input type="file" name="other_files" multiple accept="{{ accept }}"></label>
+    <details><summary>…or paste a resume</summary>
+      <label>Candidate name<input name="candidate_name"></label>
+      <textarea name="resume_text" rows="5"></textarea>
+    </details>
+    <div class="row"><button type="submit">Create</button><button type="button" id="cancelSetup" class="ghost">Cancel</button></div>
+  </form>
+</section>
+
+<!-- ============ main workspace ============ -->
+<main id="workspace" class="hidden">
+  <!-- left: questions -->
+  <section class="col card">
+    <div class="tabs" data-group="left">
+      <button data-tab="q" class="active">Questions</button>
+      <button data-tab="f">Follow-ups</button>
+      <button data-tab="c">Coding</button>
+    </div>
+    <div data-pane="q">
+      <div class="row">
+        <input id="focus" placeholder="Optional focus, e.g. 'Kafka, leadership'">
+        <input id="qcount" type="number" value="12" min="3" max="30" title="how many questions to generate">
+        <small>questions</small>
+        <button id="genQ">Generate</button>
+        <button id="clearQ" class="ghost tiny danger" title="delete every question you haven't asked yet">Clear unasked</button>
+      </div>
+      <div id="qList" class="list"></div>
+    </div>
+    <div data-pane="f" class="hidden">
+      <div class="row">
+        <button id="genF">Follow-ups for current question</button>
+        <label class="inline"><input type="checkbox" id="autoF" checked> auto</label>
+        <button id="clearF" class="ghost tiny danger" title="delete every follow-up you haven't asked yet">Clear unasked</button>
+      </div>
+      <div id="fList" class="list"></div>
+    </div>
+    <div data-pane="c" class="hidden">
+      <div class="row"><button id="genC">Build coding round</button>
+        <small>LeetCode · Codewars · Techie Delight</small></div>
+      <div class="row"><button id="snapBtn" class="ghost">📸 Capture candidate's screen</button>
+        <label class="ghost upload">Image<input type="file" id="snapUpload" accept="image/*" hidden></label>
+        <small>or paste a screenshot (Ctrl/⌘+V)</small></div>
+      <div class="list"><div id="reviews"></div><div id="cList"></div></div>
+    </div>
+  </section>
+
+  <!-- middle: transcript -->
+  <section class="col card">
+    <h3 id="candTitle"></h3>
+    <details id="docsBox"><summary id="docsSummary">📎 Documents</summary>
+      <div id="typedList"></div>
+      <div id="docList"></div>
+      <form id="docForm" class="row">
+        <select name="kind">
+          <option value="other">Candidate material</option><option value="resume">Resume</option>
+          <option value="jd">Job description</option><option value="company">Company</option>
+        </select>
+        <input type="file" name="files" multiple accept="{{ accept }}">
+        <label class="inline" title="For job description and company files: also add them to every interview for this role"><input type="checkbox" name="all_for_role" value="1"> all candidates for this role</label>
+        <button type="submit" class="tiny">Add</button>
+      </form>
+    </details>
+    <details id="histBox"><summary id="histSummary">🕘 Earlier interviews</summary>
+      <p class="hint">Ticked interviews are taken into account: new questions avoid what was already asked and follow up on what was left open, and the scorecard and summary say what changed. Interviews with the same candidate name are ticked automatically.</p>
+      <div id="histList"></div>
+    </details>
+    <div class="row">
+      <select id="mode">
+        <option value="online">Online call — my mic = Interviewer, call tab = Candidate</option>
+        <option value="room">In-person / one mic — auto-detect speakers</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="consent"> Candidate has consented to recording</label>
+    </div>
+    <div class="row">
+      <button id="recBtn" class="rec">● Start recording</button>
+      <span id="recStatus"></span>
+      <label class="ghost upload">Upload recording<input type="file" id="uploadRec" accept="audio/*,video/*" hidden></label>
+    </div>
+    <div id="current" class="current hidden"></div>
+    <div id="transcript" class="list transcript"></div>
+    <div class="row exports"><small>Export transcript:</small>
+      <a data-fmt="txt" href="#">.txt</a> · <a data-fmt="docx" href="#">Word</a> · <a data-fmt="md" href="#">.md</a> ·
+      <a data-fmt="srt" href="#" title="subtitles with timestamps">.srt</a> · <a data-fmt="vtt" href="#" title="subtitles with timestamps">.vtt</a></div>
+  </section>
+
+  <!-- right: notes / skills / scorecard -->
+  <section class="col card">
+    <div class="tabs" data-group="right">
+      <button data-tab="n" class="active">Notes</button>
+      <button data-tab="v" title="which job requirements you have tested">Coverage</button>
+      <button data-tab="i" title="mock interview integrity checks: meeting video, camera link, voice">Integrity</button>
+      <button data-tab="s">Skills</button>
+      <button data-tab="e">Scorecard</button>
+      <button data-tab="m" title="one-page summary of the interview">Summary</button>
+    </div>
+    <div data-pane="n"><div class="row"><button id="refreshN" class="ghost">Refresh notes</button></div><div id="notes"></div></div>
+    <div data-pane="v" class="hidden"><div class="row"><button id="genV" class="ghost">Refresh coverage</button></div><div id="coverage"></div></div>
+    <div data-pane="i" class="hidden"><div class="row"><button id="refreshI" class="ghost">Refresh</button>
+      <a id="dlI" class="ghost btn" href="#">Download report</a></div><div id="integrity"></div></div>
+    <div data-pane="s" class="hidden"><div class="row"><button id="genS" class="ghost">Analyze skills</button></div><div id="skills"></div></div>
+    <div data-pane="e" class="hidden">
+      <div class="row"><button id="genE">Evaluate &amp; score</button><a id="dl" class="ghost btn" href="#">Download report</a></div>
+      <div id="scorecard"></div>
+    </div>
+    <div data-pane="m" class="hidden">
+      <div class="row"><button id="genM">Summarize</button>
+        <span class="dl">Download: <a id="dlSumMd" href="#">.md</a> · <a id="dlSumDocx" href="#">Word</a></span></div>
+      <div id="summary"></div>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="{{ url_for('static', filename='js/workspace/main.js') }}"></script>
+</body>
+</html>

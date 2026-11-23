@@ -1,0 +1,23 @@
+"""All Gemini calls. Each returns parsed JSON via structured output (except tts, which returns WAV bytes).
+
+    client.py      Gemini client, call(prompt, schema) with the backup model on 429/503, interview context, ocr
+    schemas.py     JSON schemas          prompts.py   shared prompt text
+    questions.py   questions, follow-ups, grading one answer
+    audio.py       ffmpeg conversion/splitting, transcription with speakers
+    assessment.py  notes, skills, scorecard, JD requirements + coverage, structured summary
+    coding.py      coding-round plan, mock coding problem, screenshot code review
+    speech.py      text-to-speech
+
+Callers use the package (from server import ai; ai.transcribe(...)) so tests can swap any function.
+"""
+from .assessment import coverage, evaluate, extract_requirements, extract_skills, summarize, update_notes
+from .audio import split_audio, to_flac, transcribe
+from .client import GeminiBusy, call, client, context, ocr, read_code
+from .coding import generate_coding_problem, plan_coding_questions, review_snapshot
+from .questions import evaluate_answer, generate_followups, generate_questions
+from .hear import hear_and_grade, map_evidence, typed_integrity
+from .speech import tts
+
+__all__ = ["GeminiBusy", "call", "client", "context", "ocr", "read_code", "generate_questions", "generate_followups", "evaluate_answer", "hear_and_grade", "map_evidence", "typed_integrity",
+           "to_flac", "split_audio", "transcribe", "update_notes", "extract_skills", "evaluate", "extract_requirements", "coverage", "summarize",
+           "plan_coding_questions", "generate_coding_problem", "review_snapshot", "tts"]

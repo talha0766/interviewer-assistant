@@ -1,0 +1,10 @@
+Example avatars from the TalkingHead project (https://github.com/met4citizen/TalkingHead):
+
+  avatarsdk.glb  made with Avatar SDK / MetaPerson Creator (https://avatarsdk.com) - non-commercial use only
+  avaturn.glb    made with Avaturn (https://avaturn.me) - non-commercial use only
+  brunette.glb   made with Ready Player Me (https://readyplayer.me) - CC BY-NC 4.0, non-commercial use only
+                 https://creativecommons.org/licenses/by-nc/4.0/
+  mpfb.glb       made with Blender + MPFB (MakeHuman) - CC0, free for any use including commercial
+                 https://creativecommons.org/public-domain/cc0/
+
+For a commercial product, use mpfb.glb or your own avatar.

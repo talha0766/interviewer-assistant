@@ -1,0 +1,19 @@
+/* the admin's Interview links page (templates/links.html, js/admin/links.js) */
+/* (not the workspace's 3-column, full-height grid): the form and the links side by side, one column when narrow */
+.links { max-width: 1320px; margin: 16px auto; display: grid; grid-template-columns: minmax(400px, 1fr) minmax(440px, 1.3fr);
+         gap: 16px; padding: 0 16px; height: auto; align-items: start; }
+@media (max-width: 960px) { .links { grid-template-columns: 1fr; } }
+.links .hint { font-size: 12.5px; }
+.links h2 { font-size: 16px; margin: 0 0 6px; } .links h3 { font-size: 14px; margin: 14px 0 4px; }
+.links label { display: block; margin: 6px 0; } .links label > input:not([type=checkbox]), .links label > select, .links textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; }
+.links label.inline { display: flex; width: 100%; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; } .links label.inline select { width: auto; display: inline-block; }
+.links label.inline .hint { flex-basis: 100%; padding-left: 22px; margin-top: -2px; }   /* (the explanation on its own line, under the box) */
+.links .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .links .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.links .base { margin-left: auto; min-width: 360px; font-size: 12.5px; color: var(--mute); }
+header .logout { margin-left: auto; }
+.lk { border-top: 1px solid var(--line); padding: 10px 0; } .lk .title { font-weight: 600; }
+.lk .meta { color: var(--mute); font-size: 12.5px; } .lk .off { color: var(--bad); }
+.lk code { font-size: 12px; background: #f4f5f8; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+.lk table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 6px; }
+.lk td, .lk th { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); }
+.links .only2d { display: none; } .links.is2d .only2d { display: block; } .links.is2d .only3d { display: none; }

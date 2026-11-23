@@ -1,0 +1,10 @@
+flask>=3.0
+google-genai>=1.30
+python-dotenv
+requests
+pypdf
+python-docx
+pywebview        # optional: python overlay.py (pinned, see-through window)
+python-pptx
+kokoro-onnx>=0.6.1   # optional: voice + lip sync for the 3D interviewers
+numpy>=1.26

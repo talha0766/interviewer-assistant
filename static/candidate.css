@@ -1,0 +1,13 @@
+/* the candidate's pages: link (candidate_start.html), results, messages */
+.cand { display: block; height: auto; max-width: 640px; margin: 6vh auto; padding: 22px 26px; line-height: 1.55; }   /* (not the main page's 3-column grid) */
+.cand h1 { font-size: 22px; margin: 0 0 8px; } .cand h2 { font-size: 16px; margin: 18px 0 6px; }
+.cand label { display: block; margin: 10px 0; } .cand label input:not([type=checkbox]) { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
+.cand label.inline { display: flex; gap: 8px; align-items: center; }
+.cand .muted { color: var(--mute); font-weight: normal; } .cand .small { font-size: 12.5px; margin-top: 20px; }
+.cand .needs { color: var(--mute); } .cand .err { color: var(--bad); }
+.cand .consent { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 14px 0; }
+.cand .consent ul { margin: 6px 0; padding-left: 20px; }
+.cand .scores { display: flex; gap: 24px; align-items: baseline; margin: 12px 0; flex-wrap: wrap; }
+.cand .scores span { font-size: 26px; font-weight: 700; } .cand .scores .big span { font-size: 40px; color: var(--acc); }
+.cand .scores small { color: var(--mute); margin-left: 4px; }
+.cand .comp { border-collapse: collapse; } .cand .comp td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }

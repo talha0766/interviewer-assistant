@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if candidate %}Interview{% else %}Mock interview{% endif %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='mock.css') }}">
+  <!-- the 3D interviewers (TalkingHead + three.js) are ES modules that import "three" by name -->
+  <script type="importmap">
+    { "imports": { "three": "/static/avatar3d/vendor/three/build/three.module.js",
+                   "three/addons/": "/static/avatar3d/vendor/three/examples/jsm/" } }
+  </script>
+  <script>
+    // Some browser extensions replace window.fetch with one that copies each request into postMessage, which
+    // fails for the Request objects three.js's loaders use ("Request object could not be cloned"). Hand fetch a
+    // plain URL + options instead. Harmless when no such extension is installed.
+    (() => {
+      const pageFetch = window.fetch;
+      window.fetch = (input, init) => input instanceof Request
+        ? pageFetch(input.url, { method: input.method, credentials: input.credentials, mode: input.mode,
+                                 headers: Object.fromEntries(input.headers), ...init })
+        : pageFetch(input, init);
+    })();
+  </script>
+</head>
+<body data-sid="{{ sid }}" data-bot="{{ 1 if bot else '' }}" data-candidate="{{ 1 if candidate else '' }}"{% if candidate %} class="candidate"{% endif %}>
+<header>
+  <h1>{% if candidate %}Interview{% else %}Mock interview{% endif %}</h1>
+  <span id="who"></span>
+  <a class="ghost btn" id="backLink" href="/?sid={{ sid }}">← Workspace</a>
+  <span id="toast"></span>
+</header>
+
+<main class="mock">
+  <section class="card stage">
+    <div id="avatar"></div>
+    <video id="selfView" class="selfview hidden" muted playsinline autoplay title="Your camera"></video>
+    <div id="camBlock" class="camblock hidden">
+      <div>
+        <p><b>This interview needs a camera.</b></p>
+        <p id="camWhy" class="hint"></p>
+        <p class="hint">Allow the camera for this page (the camera icon at the right of the address bar), close other
+          apps that might be using it, then try again. If this computer has no camera, use one that does, or contact
+          the company that sent you the link.</p>
+        <button id="camRetry">Try again</button>
+      </div>
+    </div>
+    <button id="fullBtn" class="ghost fullbtn hidden" title="This interview runs in full screen">⤢ Back to full screen</button>
+    <div id="caption" class="caption"></div>
+    <pre id="problem" class="problem hidden"></pre>
+    <div class="status"><span id="status">Loading…</span><span class="meter" title="Mic level. The dark mark is where speech starts: anything below it (background noise) is ignored."><i id="level"></i><b id="thr"></b></span><span id="timer"></span></div>
+    <div class="row controls">
+      <button id="startBtn">▶ Start interview</button>
+      <button id="doneBtn" class="hidden">✓ Done answering<kbd>Space</kbd></button>
+      <button id="repeatBtn" class="ghost hidden">↻ Repeat question</button>
+      <button id="skipBtn" class="ghost hidden">Skip</button>
+      <button id="endBtn" class="ghost danger hidden">End interview</button>
+      <button id="controlsBtn" class="ghost onlymeeting-inline" title="Done, Skip, End and the candidate's code, in a window the candidate doesn't see">🎛 Controls</button>
+      <button id="camBtn" class="ghost" title="Only the interviewer fills this tab, for presenting it in a meeting (or OBS). Esc to leave.">🖥 Interviewer only</button>
+    </div>
+    <ol id="meetSteps" class="hint onlymeeting meetsteps">
+      <li>Leave full screen, join the meeting in another window and <b>mute your mic</b> there.</li>
+      <li>Click <b>Start interview</b>, pick the <b>meeting tab</b> and turn on <b>Also share tab audio</b>, then
+        <b>Share</b>. Then open the <b>🎛 Controls</b> window; this tab switches to the interviewer only.</li>
+      <li>In the meeting, <b>Present → A tab →</b> this tab, and tick <b>Share tab audio</b>.</li>
+      <li>Run the interview from the Controls window (Done, Skip, End, the candidate's code).</li>
+    </ol>
+    <div id="ctlGate" class="ctlgate hidden">
+      <div>
+        <p><b>Meeting tab shared.</b> Now open your controls window. The interview starts once it's open.</p>
+        <button id="ctlGateBtn">🎛 Open interviewer controls</button>
+        <p class="hint">If nothing opens, allow pop-ups for this page (icon at the right of the address bar) and click again.
+          Not in full screen, Chrome opens it as a separate small window.</p>
+      </div>
+    </div>
+    <button id="camExit" class="ghost camexit" title="Leave camera view (Esc)">✕</button>
+    <div id="typedBox" class="typed hidden">
+      <textarea id="typed" spellcheck="false" placeholder="Type or paste your answer here (code welcome). You can talk at the same time."></textarea>
+      <div class="hint">Tab indents · <b>Ctrl/⌘+Enter</b> submits · while this box has text, a pause won't end your answer</div>
+    </div>
+  </section>
+
+  <section class="card side">
+    <details id="settings" open><summary>Settings</summary>
+      <div class="grid2">
+        <label>Interviewer
+          <select id="sInterviewer">
+            <optgroup label="3D (talks with real lip sync)">
+              <option value="3d:avatarsdk" selected>{{ av3d.names.avatarsdk }} (man)</option>
+              <option value="3d:avaturn">{{ av3d.names.avaturn }} (woman)</option>
+              <option value="3d:brunette">{{ av3d.names.brunette }} (woman)</option>
+              <option value="3d:mpfb">{{ av3d.names.mpfb }} (woman)</option>
+            </optgroup>
+            <option value="2d">Simple 2D cartoon</option>
+          </select></label>
+        <label class="only3d">View
+          <select id="sView"><option value="head">Head</option><option value="upper" selected>Chest up</option>
+            <option value="mid">Waist up</option><option value="full">Full body</option></select></label>
+        <label class="only3d">Background
+          <select id="sBackground"><option value="office" selected>Office</option><option value="room">Living room</option>
+            <option value="plain">Plain</option></select></label>
+        <label class="only3d" title="Positive = mouth moves later. Use it if the mouth runs ahead of the voice (e.g. Bluetooth headphones).">Lip-sync
+          <span class="row"><input id="sLipsync" type="range" min="-300" max="300" step="10" value="0"><span id="lipsyncVal">0 ms</span></span></label>
+        <label class="only3d" title="How bright the interviewer is. Double-click to reset.">Avatar light
+          <span class="row"><input id="sAvatarLight" type="range" min="20" max="200" step="5" value="100"><span class="val" id="sAvatarLightVal">100%</span></span></label>
+        <label class="only3d" title="How bright the office / room is. Double-click to reset.">Room light
+          <span class="row"><input id="sRoomLight" type="range" min="20" max="200" step="5" value="100"><span class="val" id="sRoomLightVal">100%</span></span></label>
+        <label class="only3d" title="Turns the body to face the camera. Saved per interviewer. Double-click to reset.">Turn
+          <span class="row"><input id="sTurn" type="range" min="-45" max="45" step="1" value="0"><span class="val" id="sTurnVal">0°</span></span></label>
+        <label class="only3d" title="Raises (left) or lowers (right) the head. Saved per interviewer. Double-click to reset.">Head tilt
+          <span class="row"><input id="sTilt" type="range" min="-20" max="20" step="1" value="0"><span class="val" id="sTiltVal">0°</span></span></label>
+        <label class="only3d" title="Moves the camera down (left) or up (right) to meet the eyes. Saved per interviewer. Double-click to reset.">Camera height
+          <span class="row"><input id="sCamY" type="range" min="-50" max="50" step="1" value="0"><span class="val" id="sCamYVal">0</span></span></label>
+        <label>Questions<input id="sCount" type="number" value="8" min="1" max="20"></label>
+        <label>Follow-ups per question
+          <select id="sFollow"><option value="0">none</option><option value="1" selected>up to 1</option><option value="2">up to 2</option></select></label>
+        <label>Stop listening after a pause of
+          <select id="sSilence"><option value="0">never (press Done)</option><option value="4">4 s</option><option value="6" selected>6 s</option><option value="8">8 s</option><option value="10">10 s</option></select></label>
+        <label>Feedback
+          <select id="sFeedback"><option value="each">after each answer</option><option value="end">only at the end</option></select></label>
+        <label class="only2d">Voice
+          <select id="sVoice">
+            <optgroup label="Kokoro (free, runs on this computer)">
+              <option value="kokoro:af_heart" selected>Heart (US)</option><option value="kokoro:af_bella">Bella (US)</option>
+              <option value="kokoro:am_michael">Michael (US)</option><option value="kokoro:am_fenrir">Fenrir (US)</option>
+              <option value="kokoro:bf_emma">Emma (UK)</option><option value="kokoro:bm_george">George (UK)</option>
+            </optgroup>
+            <optgroup label="Gemini (cloud, uses your API key)">
+              <option>Kore</option><option>Charon</option><option>Puck</option><option>Aoede</option>
+              <option>Fenrir</option><option>Leda</option><option>Orus</option><option>Zephyr</option>
+            </optgroup>
+          </select></label>
+        <label>Focus (only used if new questions are generated)<input id="sFocus" placeholder="e.g. system design"></label>
+      </div>
+      <fieldset class="meetset">
+        <legend>In a meeting (Meet, Zoom, Teams)</legend>
+        <label title="A meeting tab: the candidate is heard through that tab's audio. Chrome asks which tab when you start; tick Share tab audio.">Listen to
+          <select id="sListen"><option value="mic">this computer's microphone</option><option value="tab">a meeting tab</option></select></label>
+        <p class="hint onlymeeting">Hands-free: answers end on a pause and feedback comes at the end. You run it from the
+          🎛 Controls window (opens when you start), which the candidate doesn't see.</p>
+        <details class="adv" id="botBox"><summary class="hint">Send the interviewer to the meeting as a bot (Attendee)</summary>
+          <label title="The Google Meet, Zoom or Teams link. The bot joins as a guest; admit it in the meeting.">Meeting link
+            <input id="botMeet" placeholder="https://meet.google.com/abc-defg-hij"></label>
+          <label title="The public https address of this app, from: cloudflared tunnel --url http://localhost:5050">Public address of this app
+            <input id="botPublic" placeholder="https://something.trycloudflare.com"></label>
+          <span class="row"><button id="botSend" type="button">Send bot</button>
+            <button id="botLeave" class="ghost" type="button">Remove bot</button></span>
+          <p id="botStatus" class="hint"></p>
+          <p class="hint">Uses the settings above. The interviewer starts when someone speaks, or press Start in
+            🎛 Controls. See BOT_SETUP.md.</p>
+        </details>
+        <details class="adv"><summary class="hint">Advanced: interviewer as a camera (OBS + BlackHole)</summary>
+          <label title="Pick BlackHole (or another virtual cable) and choose it as the microphone in the meeting.">Voice goes to
+            <span class="row"><select id="sOutput"><option value="">this computer (default)</option></select>
+            <button id="outputsBtn" class="ghost small" type="button" title="Refresh the list">↻</button></span>
+            <span id="outputHint" class="hint"></span></label>
+          <p class="hint">Leave this on the default when you present this tab in the meeting. See MEETING_SETUP.md for the OBS setup.</p>
+        </details>
+      </fieldset>
+      <label title="How loud you need to be to count as speaking. Low ignores more background voices and noise.">Mic sensitivity
+        <select id="sMicSens"><option value="high">high (quiet voice, quiet room)</option><option value="normal" selected>normal</option>
+          <option value="low">low (noisy room, background voices)</option></select></label>
+      <label class="inline"><input type="checkbox" id="sCaptions" checked> Show captions</label>
+      <label class="inline" title="After each answer the interviewer checks which job requirements you have shown and asks about the ones still open"><input type="checkbox" id="sCover" checked> Interviewer follows the job requirements (asks about untested ones)</label>
+      <label class="inline"><input type="checkbox" id="sCoding" checked> End the interview with a coding problem
+        <select id="sCodingLevel"><option value="easy">easy</option><option value="medium" selected>medium</option><option value="hard">hard</option></select></label>
+      <p class="hint">Uses this interview's unasked questions, or generates new ones from the JD and your resume.</p>
+    </details>
+    <details id="qlist"><summary>Questions <span id="qcount" class="hint"></span></summary>
+      <div id="covline" class="hint"></div>
+      <div id="qrows" class="list"></div>
+      <div class="row"><button id="codingBtn" class="ghost">+ Coding problem</button><span class="hint">uses the difficulty in Settings</span></div>
+    </details>
+    <h4 id="feedbackHead">Feedback</h4>
+    <div id="feedback" class="list"><p class="empty">Feedback on each answer appears here.</p></div>
+    <div id="nextRow" class="row hidden">
+      <button id="retryBtn" class="ghost">↻ Try again</button>
+      <button id="nextBtn">Next question →<kbd>Enter</kbd></button>
+    </div>
+  </section>
+</main>
+
+<script id="av3d" type="application/json">{{ av3d|tojson }}</script>
+{% if candidate %}<script id="candSettings" type="application/json">{{ cand_settings|tojson }}</script>{% endif %}
+<script type="module" src="{{ url_for('static', filename='js/mock/main.js') }}"></script>
+</body>
+</html>

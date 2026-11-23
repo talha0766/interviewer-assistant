@@ -1,0 +1,408 @@
+// The interview itself: intro, each question with answers / retries / follow-ups, coding problem, wrap-up.
+import { toggleCameraView } from "./devices.js";
+import { controlsClick, hooks, openControls, waitForStart } from "./remote.js";
+import { api } from "../common/api.js";
+import { $, pick, show, toast } from "../common/dom.js";
+import { renderFinal, showFeedback } from "./feedback.js";
+import { av, interviewerName } from "./interviewer.js";
+import { choose, ensureMic, listen } from "./listen.js";
+import { cfg, saveSettings } from "./settings.js";
+import { CANDIDATE, FOLLOW_LEADS, LEADS, S, SID, clock, continueClock } from "./state.js";
+import { allMain, caption, load, mainQueue, problemShown, renderQuestions, setStatus, showProblem } from "./ui.js";
+import { prefetch, prefetchQuestion, say, voiceParams } from "./voice.js";
+import { integrityEnd, integrityStart, integrityStop } from "./integrity.js";
+import { answerSignals, cameraReady, resetAnswerSignals, stopCandidateChecks } from "./candidate_checks.js";
+
+const newCodingProblem = () => api(`/api/mock/${SID}/coding`, { json: { difficulty: cfg().codingLevel, focus: cfg().focus } });
+
+// A candidate's page, before Start: the intro's voice and the first question's are made while they get ready,
+// so the interviewer speaks the moment they press Start.
+export async function warmUp() {
+  try {
+    await load();
+    prefetch(introText(cfg().count));
+    for (let i = 0; i < 40 && !S.running; i++) {        // the first question is made when they agreed: wait for it
+      const q = mainQueue().find((x) => !x.coding);
+      if (q) return prefetchQuestion(q, "");
+      await new Promise((r) => setTimeout(r, 2000));
+      await load();
+    }
+  } catch {}
+}
+
+function introText(count) {
+  const s = S.data.session, name = interviewerName(), role = (s.role_title || "").trim();
+  return `Hi${name ? `, I'm ${name}` : ""}. Thanks for making the time today. I'll be interviewing you for the ${role ? role + (/\brole$/i.test(role) ? "" : " role") : "role"}` +
+    `${s.company ? " at " + s.company : ""}. I have ${count} question${count > 1 ? "s" : ""} for you` +
+    `${cfg().coding ? ", and then a short coding problem" : ""}. ` +
+    (cfg().meeting
+      ? `Take your time, and when you've finished an answer, just pause for a few seconds and I'll move on. Let's begin.`
+      : `Take your time, and when you've finished an answer, ${cfg().silence ? "just pause, or" : ""} press Done. ` +
+        `You can also type your answer in the box under me. Let's begin.`);
+}
+
+// ▶ Start interview: the full run.
+export async function start() {
+  if (S.running || (CANDIDATE && !cameraReady())) return;   // a link that requires the camera: not without it
+  $("#startBtn").disabled = true;
+  if (!(await ensureMic())) { $("#startBtn").disabled = false; return; }
+  if (cfg().meeting) {
+    // Chrome's "choose what to share" window belongs to this tab, so the controls open only after it:
+    // the click on Start is used up by then, so a fresh click opens them (pop-ups need one).
+    // (The bot has no one at its page: its controls are opened on the mock page that sent it.)
+    if (!cfg().bot && !openControls(true)) await controlsClick();
+    toggleCameraView(true);                  // the candidate sees this tab when it is presented: interviewer only
+    if (!cfg().bot) {                        // time to send the camera link and check they're ready
+      integrityStart(true);                  // the meeting video check runs while waiting, so you can see it works
+      setStatus("Ready. Send the candidate's camera link if you like, then press ▶ Start in the controls window.");
+      const shareEnded = new Promise((r) => S.mic?.getAudioTracks()[0]?.addEventListener("ended", () => r("ended")));
+      if ((await Promise.race([waitForStart(), shareEnded])) === "ended") {   // stopped sharing / meeting tab closed
+        hooks.start = null; integrityStop();
+        setStatus("Stopped: the meeting tab isn't shared any more. Press ▶ Start interview to begin again.");
+        $("#startBtn").disabled = false;
+        return;
+      }
+      setStatus("");
+    }
+  }
+  beginRun(false);
+  integrityStart();                          // integrity checks from now: the meeting tab's picture + the camera link
+  api(`/api/mock/${SID}/round`, { json: {} }).catch(() => {});   // a new round: its scorecard compares with earlier ones
+  if (cfg().feedback === "end") $("#feedback").classList.add("hidden");
+  $("#feedback").innerHTML = "";
+
+  // End interview (or the meeting tab closing) while getting ready: stop here instead of starting anyway
+  const endedEarly = () => { if (!S.stop) return false; setStatus("Interview ended before it began."); reset(); return true; };
+  await load();
+  if (endedEarly()) return;
+  continueClock();
+  const talk = () => mainQueue().filter((q) => !q.coding);
+  const count = cfg().count;
+  // The interview begins at once: the intro is spoken while the first question is still being prepared (it
+  // usually is ready by now: the server starts on it when the candidate agrees), and each later question is
+  // fetched when it's needed, so a slow or busy Gemini never holds up the start.
+  const used = new Set();
+  const take = (q) => { if (q) used.add(q.id); return q || null; };
+  const fresh = () => talk().find((q) => !used.has(q.id));
+  async function nextQuestion(waitMsg) {               // the next unasked question, waiting for it if need be
+    let q = fresh();
+    if (!q) { await load().catch(() => {}); q = fresh(); }
+    if (!q && !S.stop) {
+      if (waitMsg) { av.setState("thinking"); setStatus(waitMsg); }
+      try {
+        await api(`/api/sessions/${SID}/questions`, { json: { count: Math.max(1, count - used.size), focus: cfg().focus, if_empty: true, exclude: [...used] } });
+        await load(); q = fresh();
+      } catch (e) { toast("⚠ " + e.message, 9000); }
+    }
+    return take(q);
+  }
+  const firstP = nextQuestion("");                     // (quietly: the intro is being spoken meanwhile)
+  // coding problem last: reuse an unasked one, or have Gemini write one while the spoken questions run
+  let codingQ = cfg().coding ? mainQueue().find((q) => q.coding) || null : null;
+  const codingP = cfg().coding && !codingQ
+    ? newCodingProblem().catch((e) => { toast("⚠ Couldn't prepare the coding problem: " + e.message, 9000); return null; })
+    : null;
+  const leads = Array.from({ length: count }, (_, i) => (i ? pick(LEADS) : ""));
+  const spokenText = (q, lead) => lead + (q.spoken || q.question);
+  const ahead = (p, i) => p.then((q) => { prefetchQuestion(q, leads[i]); return q; });   // its voice, made ahead
+  const settle = async (p, msg) => {                   // the promise's value; a "one moment" only if it's slow
+    const WAIT = {}, v = await Promise.race([p, new Promise((r) => setTimeout(() => r(WAIT), 300))]);
+    if (v !== WAIT) return v;
+    av.setState("thinking"); setStatus(msg);
+    return p;
+  };
+  av.react?.({ mood: "happy", gesture: "handup" });   // 3D: a friendly wave hello
+  const introSpoken = say(introText(count));          // queues the intro's sentences first...
+  ACKS.forEach((a) => prefetch(a));                    // (the short acknowledgements, ready for later)
+  const first = ahead(firstP, 0);                      // ...then question 1 behind them
+  await introSpoken;
+  if (endedEarly()) return;
+  let q = await settle(first, "One moment, I'm getting the first question ready…");
+  if (endedEarly()) return;
+  if (!q) { toast("⚠ Couldn't prepare the questions. Please try again in a minute.", 9000); return reset(); }
+
+  if (cfg().cover) await coveredRun([q]);
+  else {
+    let replaced = 0;                                  // questions they couldn't answer get another in their place
+    for (let i = 0; i < count && q && !S.stop; i++) {
+      const nextP = i + 1 < count ? ahead(nextQuestion(""), i + 1) : null;   // the next one, while this one runs
+      const out = await askThread(q, leads[i], 0);
+      if (out === "unanswered" && replaced < MAX_REPLACED && !S.stop) {
+        replaced++; i--;                               // (doesn't count: the same number of questions answered)
+        leads[i + 1] = pick(["Here's a different one. ", "Let's try another one. "]);
+        q = await settle(nextP || ahead(nextQuestion(""), i + 1), "One moment…");
+        continue;
+      }
+      q = nextP && !S.stop ? await settle(nextP, "One moment…") : null;
+    }
+  }
+  if (!S.stop && cfg().coding) {
+    if (!codingQ && codingP) {
+      av.setState("thinking"); setStatus("Preparing the coding problem…");
+      codingQ = await codingP;
+    }
+    const how = cfg().meeting ? "The problem is on my screen. Write your solution in your own editor and share your " +
+      "screen, or paste your code into the chat, and talk me through it. Tell me when you're done. " : "";
+    if (codingQ && !S.stop) await askThread(codingQ, "Now let's do a coding problem. " + how, 0);
+  }
+  await wrapUp();
+}
+
+const ACKS = ["Mm-hm.", "Okay.", "Right.", "Mm-hm, okay."], ACK_AFTER_MS = 900;   // short acknowledgements
+const MAX_REPLACED = 2;   // questions asked in place of ones the candidate couldn't answer, per interview
+const REQ_LEADS = [(r) => `I'd also like to hear about ${r}. `, (r) => `Let's talk about ${r}. `, (r) => `Next, ${r}. `];
+
+// "Follow the job requirements" on: after each question (and its follow-ups) the interviewer asks the server what
+// to ask next. The server checks the coverage tracker: an untested must-have requirement first (a prepared
+// question that tests it, or a new one written for it), otherwise the next prepared question.
+async function coveredRun(queue) {
+  const asked = [];
+  let replaced = 0, replacing = false;
+  for (let i = 0; i < cfg().count && !S.stop; i++) {
+    let next = { question: queue[0] };                 // the first question: nothing answered yet, use the plan
+    if (i || replacing) {
+      av.setState("thinking"); setStatus("Deciding what to ask next…"); caption("");
+      next = await api(`/api/mock/${SID}/next`, { json: { asked } })
+        .catch(() => ({ question: mainQueue().find((q) => !q.coding && !asked.includes(q.id)) }));   // fall back to the plan
+      if (replacing && (!next?.question || next.done)) next = { question: await anotherQuestion(asked) };
+    }
+    if (S.stop || !next?.question || next.done) break;
+    asked.push(next.question.id);
+    const lead = replacing ? pick(["Here's a different one. ", "Let's try another one. "])
+      : (i ? pick(LEADS) : "") + (next.new && next.requirement ? pick(REQ_LEADS)(next.requirement) : "");
+    replacing = false;
+    const out = await askThread(next.question, lead, 0);
+    load().catch(() => {});                            // refresh the question list + coverage line
+    if (out === "unanswered" && replaced < MAX_REPLACED && !S.stop) { replaced++; replacing = true; i--; }   // another in its place
+  }
+}
+
+// One more question that isn't in `asked` (prepared ones first, else Gemini writes one). -> question or null
+async function anotherQuestion(asked) {
+  await load().catch(() => {});
+  let q = mainQueue().find((x) => !x.coding && !asked.includes(x.id));
+  if (q) return q;
+  try {
+    await api(`/api/sessions/${SID}/questions`, { json: { count: 1, focus: cfg().focus, if_empty: true, exclude: asked } });
+    await load();
+    q = mainQueue().find((x) => !x.coding && !asked.includes(x.id));
+  } catch (e) { toast("⚠ " + e.message, 9000); }
+  return q || null;
+}
+
+function beginRun(single) {
+  saveSettings();
+  Object.assign(S, { running: true, stop: false, answered: 0, n: 0, single });
+  $("#settings").open = false;
+  show(["startBtn"], false); show(["endBtn"], true); $("#startBtn").disabled = false;
+  $("#endBtn").textContent = single ? "Stop" : "End interview";
+  $("#nextBtn").firstChild.textContent = single ? "Finish " : "Next question →";
+  renderQuestions();
+}
+
+// ▶ Answer in the Questions list: just that question (plus follow-ups), feedback, no intro or scorecard.
+export async function practiseOne(id, n) {
+  if (S.running) return;
+  const q = S.data.questions.find((x) => x.id === id);
+  if (!q || !(await ensureMic())) return;
+  beginRun(true);
+  $("#feedback").classList.remove("hidden");
+  $("#feedback").querySelector(".empty")?.remove();
+  continueClock();
+  S.n = n - 1;  // askThread counts it, so the feedback card says Q<n>
+  await askThread(q, "", 0);
+  show(["doneBtn", "repeatBtn", "skipBtn", "nextRow"], false);
+  setStatus(S.answered ? "Done. Pick another question, or start the full interview." : "Stopped.");
+  reset();
+}
+
+// Sends one answer for grading. -> the server's {answer, typed, evaluation, attempt}
+function submitAnswer(stored, r, partial = false, depth = 0) {
+  const fd = new FormData();
+  if (r.spoke) fd.append("audio", r.blob, "answer.webm");
+  if (r.typed && !partial) fd.append("typed", r.typed);   // code in progress stays in the box until Done
+  if (partial) fd.append("partial", "1");
+  fd.append("question_id", stored.id); fd.append("offset", r.offset);
+  if (cfg().cover) fd.append("cover", "1");              // coverage-driven: refresh coverage after each answer
+  if (r.latency !== undefined) { fd.append("latency", r.latency.toFixed(1)); fd.append("duration", r.duration.toFixed(1)); }
+  if (CANDIDATE && !partial) fd.append("browser", JSON.stringify(answerSignals()));
+  const vp = voiceParams();                              // the server starts the reply's / follow-up's voice
+  if (vp) fd.append("voice", JSON.stringify(vp));        // as soon as it's written
+  if (depth < cfg().follow) fd.append("follow_ok", "1");
+  return api(`/api/mock/${SID}/answer`, { method: "POST", body: fd }).then((res) => {
+    if (CANDIDATE && res?.evaluation) resetAnswerSignals();   // graded: the next answer starts afresh
+    return res;
+  });
+}
+
+// 3D: a thumbs-up for a strong answer, a thoughtful look for a weak one, then back to normal.
+function reactTo(ev) {
+  if (!av.react) return;
+  if (CANDIDATE) return;                // a screening: no thumbs-up or mood that gives the grade away
+  av.react(ev.score >= 4 ? { mood: "happy", gesture: pick(["thumbup", "ok"]) } : ev.score <= 2 ? { mood: "neutral" } : { mood: "happy" });
+  av.calm(5000);
+}
+
+// Asks one question, takes answers (retries included), then any follow-ups, recursively.
+async function askThread(q, lead, depth) {
+  const local = q.spoken || q.question;            // coding problems have a short spoken intro; full text is on screen
+  let stored;
+  try {   // (a candidate's page doesn't have the text of a question until it's asked: the server adds the lead then)
+    stored = await api(`/api/mock/${SID}/ask`, { json: q.id ? { question_id: q.id, t: clock(), spoken: local ? lead + local : "", lead }
+                                                            : { question: q.question, parent_id: q.parent_id, model_answer: q.model_answer,
+                                                                key_points: q.key_points, t: clock(), spoken: lead + local } });
+  } catch (e) { toast("⚠ " + e.message, 8000); return; }
+  const spoken = lead + (stored.spoken || stored.question);
+  if (!depth) { S.n++; $("#typed").value = ""; showProblem(stored.coding ? stored : null); }  // follow-ups keep code + problem
+  await say(spoken);
+  let ev = null, errors = 0, nudges = 0, patient = false, fuLead;
+  while (!S.stop) {
+    const r = await listen(problemShown(), { patient });  // coding problem (or its follow-up) on screen
+    patient = false;
+    if (r.kind === "end") return;
+    if (r.kind === "repeat") { await say(stored.spoken || stored.question); continue; }
+    if (r.kind === "skip") return "unanswered";
+    if (r.kind === "silent") {                          // nothing said for a while: check in, like a person would
+      if (++nudges <= 2) {
+        await say(nudges === 1 ? "Take your time. Would you like me to repeat the question?"
+                               : "No rush. Whenever you're ready. Or say skip, and we'll move on.");
+        patient = true; continue;
+      }
+      await say("Let's move on to the next one."); return "unanswered";
+    }
+    if (r.kind === "probe") {                           // coding: a short remark mid-problem, checked on its own
+      let res = null;
+      setStatus("…");
+      try { res = await submitAnswer(stored, r, true); } catch (e) { toast("⚠ " + e.message, 6000); }
+      const t = res?.turn;
+      if (t?.kind === "skip") { await say(t.reply || "Sure, let's move on."); return; }
+      if (t) await say(t.reply || "Sorry, I didn't catch that. Could you say it again?");
+      continue;                                         // thinking aloud is kept for grading; keep listening
+    }
+    if (!r.spoke && !r.typed) { toast("No answer heard or typed. Moving on."); return; }
+
+    av.setState("thinking"); setStatus("Thinking about your answer…"); caption("");
+    let res;
+    // a short "Mm-hm." if the reply takes a moment, so the silence doesn't feel like lag (made at the start)
+    let acked = null;
+    const ackT = setTimeout(() => { if (!S.stop) acked = say(pick(ACKS)); }, ACK_AFTER_MS);
+    try {
+      // Gemini busy (503): the answer is kept and sent again after a pause, rather than asking for it again
+      for (let busy = 0; ; busy++) {
+        try { res = await submitAnswer(stored, r, false, depth); break; }
+        catch (e) {
+          // busy, rate-limited, timed out, or the connection dropped (no status): the same answer, after a pause
+          if (![undefined, 429, 502, 503, 504].includes(e.status) || busy >= 3 || S.stop) throw e;
+          setStatus("Still thinking about your answer…");
+          await new Promise((ok) => setTimeout(ok, 10000 * (busy + 1)));
+        }
+      }
+    }
+    catch (e) {
+      clearTimeout(ackT); if (acked) await acked;
+      toast("⚠ " + e.message, 9000);
+      if (++errors >= 2 || S.stop) { av.setState("idle"); return; }
+      await say("Sorry, something went wrong on my side. Could you give that answer one more time?");
+      continue;
+    }
+    clearTimeout(ackT); if (acked) await acked;        // (the acknowledgement finishes before the reply)
+    if (!res.evaluation) {
+      const t = res.turn;                               // not an answer: reply, then keep listening (turn step)
+      if (t?.clear_typed) { $("#typed").value = ""; }   // "repeat that" typed in the box isn't part of the answer
+      if (t?.kind === "skip") { await say(t.reply || "Sure, let's move on."); return "unanswered"; }
+      if (t?.kind === "repeat") { await say(t.reply || stored.spoken || stored.question); continue; }
+      if (t?.kind === "think") { await say(t.reply || "Sure, take your time."); patient = true; continue; }
+      if (t?.kind === "unfinished") { await say(t.reply || "Mm-hm, go on."); patient = true; continue; }   // cut off mid-thought
+      await say(t?.reply || "Sorry, I didn't catch that. Could you say it again?");
+      continue;
+    }
+    if (res.deferred) {                                 // Gemini busy: kept and graded in the background; go on
+      S.answered++;
+      await say(pick(["Thank you. Let's keep going.", "Thanks, that's noted. Let's move on."]));
+      return;
+    }
+    S.answered++; ev = res.evaluation; fuLead = res.followup_lead;
+    showFeedback(stored, res, depth);
+    if (res.turn?.kind === "skip") {                   // skipped: recorded as not answered; no follow-ups or retries
+      if (res.turn.clear_typed) $("#typed").value = "";
+      await say(res.turn.reply || "Sure, let's move on.");
+      return "unanswered";
+    }
+    reactTo(ev);
+    if (S.stop) return;
+    if (cfg().feedback === "each") {
+      av.setState("idle"); setStatus("Read the feedback, then continue.");
+      const c = await choose();
+      if (c === "end") return;
+      if (c === "retry") { await say(pick(["Sure, take another go.", "Of course. Go ahead whenever you're ready."])); continue; }  // typed text stays, to fix
+    }
+    break;
+  }
+  if (ev?.status === "not_answered" && depth === 0) return "unanswered";
+  const fu = (ev?.suggested_followup || "").trim();
+  if (!S.stop && depth < cfg().follow && fu && ev.status !== "not_answered")
+    await askThread({ question: fu, parent_id: stored.parent_id || stored.id,             // with its model answer
+                      model_answer: ev.followup_model_answer || "", key_points: ev.followup_key_points || [] },
+                    fuLead ?? pick(FOLLOW_LEADS), depth + 1);   // (the server's lead: it made that voice already)
+}
+
+async function wrapUp() {
+  try { await wrapUpInner(); }
+  finally {   // the bot leaves the meeting once it has said goodbye and the scorecard is written
+    if (cfg().bot) fetch(`/api/mock/${SID}/bot/done`, { method: "POST", keepalive: true }).catch(() => {});
+  }
+}
+
+async function wrapUpInner() {
+  show(["doneBtn", "repeatBtn", "skipBtn", "nextRow"], false);
+  $("#feedback").classList.remove("hidden");
+  if (!S.answered) {                                   // nothing could be scored: still end like a person would
+    if (!S.stop) await say("That's all for today. Thanks for your time.");
+    if (CANDIDATE) { await stopCandidateChecks(); integrityEnd(); location.href = `/interview/${SID}/results`; return; }
+    setStatus("Interview ended. No answers were given, so there's no scorecard this time.");
+    return reset();
+  }
+  S.stop = false;
+  if (CANDIDATE) await stopCandidateChecks();          // the checks cover the questions, not the wrap-up
+  await say(pick(["That's all my questions. Thank you, that was great. Give me a moment to put your feedback together.",
+                  "Okay, let's wrap up there. Thanks for your time. I'll put your feedback together now."]));
+  av.setState("thinking"); setStatus("Writing your scorecard…"); caption("");
+  try {
+    const card = await api(`/api/sessions/${SID}/evaluate`, { json: { round: true } });   // scores this round
+    if (CANDIDATE) { integrityEnd(); location.href = `/interview/${SID}/results`; return; }   // their results page
+    await load().catch(() => {});                       // latest coverage + overall delivery for the scorecard
+    renderFinal(card); setStatus("Done. Your scorecard is at the top of the feedback.");
+  }
+  catch (e) { toast("⚠ scorecard: " + e.message, 9000); setStatus("Couldn't write the scorecard. Use Evaluate in the workspace."); }
+  reset();
+}
+
+// Back to the ready state after a run (or on an error).
+export function reset() {
+  integrityEnd();                            // the candidate's camera page stops too
+  S.running = false; S.stop = false; av.stop(); av.setState("idle");
+  show(["endBtn", "doneBtn", "repeatBtn", "skipBtn", "nextRow", "typedBox"], false); show(["startBtn"], true);
+  showProblem(null); $("#startBtn").disabled = false;
+  const keep = $("#status").textContent;
+  load().then(() => {
+    $("#startBtn").textContent = mainQueue().length ? "▶ Continue interview" : "▶ Start a new round";
+    if (keep) setStatus(keep);
+  }).catch(() => {});
+}
+
+export function endInterview() {
+  S.stop = true; S.hush++; av.stop();
+  S.finish?.("end"); S.choose?.("end");
+}
+
+// "+ Coding problem": Gemini writes one for this role, then the avatar asks it right away.
+export async function addCoding(btn) {
+  if (S.running) return;
+  btn.disabled = true; av.setState("thinking"); setStatus("Writing a coding problem for this role…");
+  try {
+    const q = await newCodingProblem();
+    await load();
+    await practiseOne(q.id, allMain().findIndex((x) => x.id === q.id) + 1);
+  } catch (e) { toast("⚠ " + e.message, 9000); av.setState("idle"); setStatus(""); }
+  finally { btn.disabled = false; }
+}

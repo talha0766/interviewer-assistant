@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interview{% if link.role_title %} · {{ link.role_title }}{% endif %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='candidate.css') }}">
+</head>
+<body>
+<main class="cand card">
+  <h1>{{ link.role_title or "Interview" }}{% if link.company %} <span class="muted">at {{ link.company }}</span>{% endif %}</h1>
+  <p>This is a spoken interview with a virtual interviewer. It asks you
+    {{ link.settings.sCount or 8 }} question{{ '' if (link.settings.sCount or 8)|int == 1 else 's' }} out loud
+    {%- if link.settings.sFollow and link.settings.sFollow != "0" %}, with follow-ups{% endif %}
+    {%- if link.settings.sCoding %}, then a coding problem{% endif %}, and you answer by talking.
+    Plan for about {{ ((link.settings.sCount or 8)|int * 3 + (15 if link.settings.sCoding else 0)) }} minutes.</p>
+  <ul class="needs">
+    <li>A quiet place, a microphone{% if link.settings.sRequireCamera %}, a camera{% endif %} and speakers or headphones.</li>
+    <li>Chrome, Edge or Safari on a computer.</li>
+    <li>When you've finished an answer, pause for a few seconds or press <b>Done answering</b>.</li>
+  </ul>
+
+  <form method="post" enctype="multipart/form-data">
+    <label>Your name<input name="name" value="{{ form.get('name', '') }}" required maxlength="120" autocomplete="name"></label>
+    <label>Email <span class="muted">(optional)</span><input name="email" type="email" value="{{ form.get('email', '') }}" maxlength="200" autocomplete="email"></label>
+    <label>Resume<input name="resume" type="file" accept="{{ accept }}" required></label>
+    <div class="consent">
+      <b>How this interview works</b>
+      <ul>
+        <li>Your voice is recorded and transcribed, and your answers are assessed by AI.</li>
+        <li>Your camera {% if link.settings.sRequireCamera %}is needed and {% endif %}is used to check that you are
+          present and on your own (for example, where you are looking, or whether a phone or another person is in
+          view). The video stays on your computer; a still picture may be sent if a phone or another person seems to
+          be in view.</li>
+        <li>What you do on the interview page is noted: leaving it for another tab or app, copying and pasting
+          {%- if link.settings.sRequireFullscreen %}, and leaving full screen{% endif %}.</li>
+        <li>The interviewer's company sees the transcript, the assessment and checks on how the interview went
+          (for example, whether someone else could be heard).</li>
+        <li>At the end you see your scores, your strengths, what to improve and overall feedback.</li>
+      </ul>
+      <label class="inline"><input type="checkbox" name="consent" value="1" {% if form.get('consent') == '1' %}checked{% endif %}>
+        I understand and agree.</label>
+    </div>
+    {% if error %}<p class="err">{{ error }}</p>{% endif %}
+    <button type="submit">Continue to the interview</button>
+  </form>
+</main>
+</body>
+</html>

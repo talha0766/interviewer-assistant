@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Interview overlay</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='overlay.css') }}">
+</head>
+<body data-sid="{{ sid }}">
+<div class="bar pywebview-drag-region">
+  <b id="name">…</b>
+  <span title="opacity">◐</span><input id="alpha" type="range" min="0.35" max="1" step="0.05" value="0.82">
+  <button class="x hidden" id="close" title="close">✕</button>
+</div>
+<main>
+  <h5>Now asking</h5>
+  <div id="cur" class="muted">Click “Next” or “Ask now” on a question.</div>
+  <div class="row"><button class="b" id="next">Next ▶</button><button class="b g" id="grade">Grade answer</button></div>
+  <div id="eval"></div>
+  <div id="timing"></div>
+  <h5>Follow-ups</h5><div id="fus" class="muted">—</div>
+  <h5>Not tested yet</h5><div id="todo" class="muted">—</div>
+  <h5>Flags &amp; open threads</h5><div id="flags" class="muted">—</div>
+  <h5>Live transcript</h5><div id="tail" class="muted">—</div>
+</main>
+<script type="module" src="{{ url_for('static', filename='js/overlay/main.js') }}"></script>
+</body>
+</html>
