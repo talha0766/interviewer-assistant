@@ -39,7 +39,10 @@ def refresh(sid, wait=True):
         saved = db.get_artifact(sid, "claims") or {}
         if not wait and saved.get("items") is not None and saved.get("seg_max") == _seg_max(sid):
             return saved
-        items = ai.claims(history.session(sid, with_rounds=False), db.transcript_text(sid, ids=True), earlier(sid))
+        s = history.session(sid, with_rounds=False)
+        if not s:                                # deleted meanwhile
+            return None
+        items = ai.claims(s, db.transcript_text(sid, ids=True), earlier(sid))
         items.sort(key=lambda c: ORDER.get(c.get("status"), 9))
         out = {"items": items, "at": time.time(), "seg_max": _seg_max(sid)}
         db.set_artifact(sid, "claims", out)
@@ -54,7 +57,8 @@ def refresh(sid, wait=True):
 def refresh_soon(sid):
     def run():
         try:
-            refresh(sid, wait=False)
+            with db.interview(sid):
+                refresh(sid, wait=False)
         except ai.GeminiBusy as e:
             print(f"[claims {sid}] not updated this time: {str(e).split(':')[0]}", flush=True)
         except Exception:

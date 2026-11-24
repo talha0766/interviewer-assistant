@@ -1,17 +1,22 @@
-"""One Gemini call for a spoken mock-interview reply: transcribe it, decide what kind of reply it is (an answer, or
-"can you repeat that?", a clarifying question, "let me think"...), and, if it's an answer, grade it.
-Replaces three separate calls (transcribe, turn check, grade) with one."""
+"""A spoken mock-interview reply: transcribe it, decide what kind of reply it is (an answer, or "can you repeat that?",
+a clarifying question, "let me think"...), and, if it's an answer, grade it.
+
+  hear_and_grade    one Gemini call does it all, listening for integrity signs too (another voice, typing, read out).
+  hear_fast         with Groq set up: Whisper transcribes, one Groq call decides and grades (a few seconds, so the
+                    interviewer answers sooner). The listening check then runs in the background: listen_integrity."""
 import re
 
 from google.genai import types
 
 from .. import config
 from .audio import transcribe_prompt
-from .client import call
+from . import groq
+from .audio import whisper
+from .client import SYSTEM, call
 from .questions import TURN_RULES, answer_prompt
-from .schemas import HEARD
+from .schemas import ANSWER_EVAL_PRACTICE, HEARD, HEARD_INTEGRITY, TURN_KINDS
 
-CLIP_EVIDENCE = (" evidence_ids = the numbers of THIS clip's segments (1 = the first segment you transcribed) that a "
+CLIP_EVIDENCE = (" evidence_ids = the numbers of THIS clip's segments (1 = the clip's first segment) that a "
                  "judgement rests on, at most 6, most important first; [] if none. Don't use any other numbers.")
 
 
@@ -58,6 +63,31 @@ def hear_and_grade(session, q, audio, mime, recent="", earlier="", typed="", thr
     grade = False for a mid-problem remark during coding: transcribe and judge, but don't grade.
     browser = what the candidate's browser showed during this question (copied the question, left the page,
     pasted into the answer box), as a sentence; it informs ai_like."""
+    prompt = (
+        "STEP 1, TRANSCRIBE THE CLIP.\n" + transcribe_prompt(session, "candidate", recent, keep_fillers=True)
+        + _steps(session, q, earlier, typed, thread, grade, "(the clip you just transcribed")
+        + "\n\n" + INTEGRITY_STEP
+        .replace("{latency}", f" (They started answering {latency:.0f} s after the question.)" if latency is not None else "")
+        .replace("{model}", _model_answer(q))
+        + _browser(browser)
+    )
+    return call(prompt, HEARD, parts=[types.Part.from_bytes(data=audio, mime_type=mime)], model=config.AUDIO_MODEL)
+
+
+def _model_answer(q):
+    return ("AI-WRITTEN MODEL ANSWER for this question (for ai_like only; never tell the candidate):\n"
+            + (q.get("model_answer") or "")[:1500] + "\nKey points: " + "; ".join(q.get("key_points") or [])[:600]
+            + "\n") if q.get("model_answer") else ""
+
+
+def _browser(browser):
+    return (f"\nWHAT THEIR BROWSER SHOWED during this question: {browser}. Take it into account for ai_like: text pasted "
+            "into the answer box, especially after copying the question and leaving the page, very likely came from "
+            "somewhere else (an AI, notes), so rate ai_like high and name it in the note." if browser else "")
+
+
+def _steps(session, q, earlier, typed, thread, grade, clip):
+    """STEP 2 (what kind of reply) and STEP 3 (the grade), shared by both ways of hearing an answer."""
     earlier = re.sub(r"\[#\d+ [\d:]+\]\s*", "", earlier or "")       # their ids would clash with the clip's numbers
     if typed:
         judge = "They also typed something into the answer box, so this reply is an answer: kind = answer."
@@ -71,26 +101,86 @@ def hear_and_grade(session, q, audio, mime, recent="", earlier="", typed="", thr
         task = ("If kind is answer, also fill evaluation (grade everything they said on this question: the earlier part "
                 "too, plus anything typed). If kind is skip, fill evaluation too, graded as not answered, and say in its "
                 "feedback that they skipped it. For any other kind, leave evaluation out.\n\n"
-                + answer_prompt(session, q, "(the clip you just transcribed"
+                + answer_prompt(session, q, clip
                                 + (", the earlier part above" if earlier else "") + (", and the typed text" if typed else "")
                                 + ")", True, True, thread, evidence_rule=CLIP_EVIDENCE))
+    return (f"\n\nSTEP 2, WHAT KIND OF REPLY IS IT? The question was: {q.get('spoken') or q.get('question')}\n"
+            + (f"ALREADY SAID ON THIS QUESTION:\n{earlier}\n" if earlier else "")
+            + (f"TYPED INTO THE ANSWER BOX:\n{typed}\n" if typed else "")
+            + judge
+            + "\n\nSTEP 3.\n" + task)
+
+
+# ---------------------------------------------------------------- the fast way: Whisper + Groq, listening afterwards
+TEXT_INTEGRITY = {"type": "object", "properties": {k: HEARD_INTEGRITY["properties"][k] for k in ("reading", "ai_like", "note")},
+                  "required": ["reading", "ai_like", "note"]}
+HEARD_TEXT = {"type": "object",
+              "properties": {"kind": {"type": "string", "enum": TURN_KINDS}, "reply": {"type": "string"},
+                             "evaluation": ANSWER_EVAL_PRACTICE, "integrity": TEXT_INTEGRITY},
+              "required": ["kind", "reply", "integrity"]}
+
+TEXT_INTEGRITY_STEP = (
+    "STEP 4, INTEGRITY SIGNALS from the transcript (another check listens to the audio later). Score each 0-100 = how "
+    "likely (0 = no sign, 50 = some signs, 80+ = clear); flags for a human to review, so give your honest estimate. "
+    "note = a few words on the higher score.\n"
+    "- reading: it reads like something read out or recited rather than thought up: written-style sentences, no "
+    "self-corrections or restarts, no thinking aloud, a neat structure, often after a long silence.{latency} Speech "
+    "recognition drops some fillers, so few fillers alone is weak evidence.\n"
+    "- ai_like: " + AI_LIKE_RULE + "\n{model}Only judge this reply: this clip and anything typed with it.\n"
+    "Keep suggested_followup a normal follow-up even if reading or ai_like is high: the evaluation's check_question "
+    "is what tests whether the answer is really theirs."
+)
+
+
+def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=None, grade=True, latency=None,
+              browser=""):
+    """Same arguments and result as hear_and_grade, plus later=True: integrity has reading and ai_like from the text;
+    other_voice and typing are 0 until listen_integrity has heard the clip. None if Whisper heard nothing (the caller
+    then asks Gemini, which hears quiet speech better). Raises on a Groq failure (the caller falls back to Gemini)."""
+    segs = whisper(session, audio, mime, "Candidate", recent, keep_fillers=True)
+    if not segs:
+        return None
+    clip = "\n".join(f"{i}. ({s['start_sec']:.1f}-{s.get('end_sec', s['start_sec']):.1f} s) {s['text']}"
+                     for i, s in enumerate(segs, 1))
+    gaps = [round(b["start_sec"] - a.get("end_sec", a["start_sec"]), 1) for a, b in zip(segs, segs[1:])]
     prompt = (
-        "STEP 1, TRANSCRIBE THE CLIP.\n" + transcribe_prompt(session, "candidate", recent, keep_fillers=True)
-        + f"\n\nSTEP 2, WHAT KIND OF REPLY IS IT? The question was: {q.get('spoken') or q.get('question')}\n"
-        + (f"ALREADY SAID ON THIS QUESTION:\n{earlier}\n" if earlier else "")
-        + (f"TYPED INTO THE ANSWER BOX:\n{typed}\n" if typed else "")
-        + judge
-        + "\n\nSTEP 3.\n" + task
-        + "\n\n" + INTEGRITY_STEP
+        "STEP 1, THE CANDIDATE'S SPOKEN REPLY, transcribed by speech recognition (numbered segments with seconds from "
+        "the start of the clip; fillers in braces; it may misspell names and terms, so read it charitably):\n" + clip
+        + (f"\nPauses between segments: {', '.join(f'{g:g} s' for g in gaps)}." if gaps else "")
+        + _steps(session, q, earlier, typed, thread, grade, "(the transcribed reply above")
+        + "\n\n" + TEXT_INTEGRITY_STEP
         .replace("{latency}", f" (They started answering {latency:.0f} s after the question.)" if latency is not None else "")
-        .replace("{model}", ("AI-WRITTEN MODEL ANSWER for this question (for ai_like only; never tell the candidate):\n"
-                             + (q.get("model_answer") or "")[:1500] + "\nKey points: " + "; ".join(q.get("key_points") or [])[:600]
-                             + "\n") if q.get("model_answer") else "")
-        + (f"\nWHAT THEIR BROWSER SHOWED during this question: {browser}. Take it into account for ai_like: text pasted "
-           "into the answer box, especially after copying the question and leaving the page, very likely came from "
-           "somewhere else (an AI, notes), so rate ai_like high and name it in the note." if browser else "")
+        .replace("{model}", _model_answer(q))
+        + _browser(browser)
     )
-    return call(prompt, HEARD, parts=[types.Part.from_bytes(data=audio, mime_type=mime)], model=config.AUDIO_MODEL)
+    out = groq.chat_json(SYSTEM, prompt, HEARD_TEXT, label="hear")
+    out["segments"] = segs
+    out["integrity"] = {"other_voice": 0, "typing": 0, **out.get("integrity", {})}
+    out["later"] = True
+    return out
+
+
+LISTENED = {"type": "object", "properties": {k: HEARD_INTEGRITY["properties"][k] for k in ("other_voice", "typing", "reading", "note")},
+            "required": ["other_voice", "typing", "reading", "note"]}
+
+
+def listen_integrity(session, audio, mime, said, latency=None):
+    """After hear_fast: Gemini listens to the clip for what a transcript can't show -> {other_voice, typing, reading,
+    note}. Runs in the background; the interview has moved on."""
+    prompt = (
+        "This is an interview candidate's spoken answer (the interviewer is an AI voice). A transcript of it:\n"
+        f"{said[:4000]}\n\nListen to the audio and score each 0-100 = how likely it is in this clip (0 = no sign at "
+        "all, 50 = some signs, 80+ = clear). These are flags for a human to review, so give your honest estimate; don't "
+        "round everything to 0. note = a few words on the highest score.\n"
+        "- other_voice: another person's voice in the clip, speaking or whispering (for example someone feeding them "
+        "answers). Not the interviewer: an AI interviewer's voice faintly coming back through their speakers doesn't "
+        "count. Not a TV, music or street noise.\n"
+        "- typing: keyboard typing sounds while they are speaking or just before they speak.\n"
+        "- reading: it sounds read out or recited rather than thought up: an even, steady pace, few or no fillers, no "
+        "pauses to think, no self-corrections, written-style sentences, often after a long silence."
+        + (f" (They started answering {latency:.0f} s after the question.)" if latency is not None else "")
+    )
+    return call(prompt, LISTENED, parts=[types.Part.from_bytes(data=audio, mime_type=mime)], model=config.AUDIO_MODEL)
 
 
 def map_evidence(obj, ids):

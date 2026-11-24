@@ -1,8 +1,10 @@
-"""All Gemini calls. Each returns parsed JSON via structured output (except tts, which returns WAV bytes).
+"""All AI calls (Groq first where it can do the job, see groq.py; Gemini otherwise). Each returns parsed JSON via structured output (except tts, which returns WAV bytes).
 
     client.py      Gemini client, call(prompt, schema) with the backup model on 429/503, interview context, ocr
     schemas.py     JSON schemas          prompts.py   shared prompt text
     questions.py   questions, follow-ups, grading one answer
+    groq.py        Groq: strict-JSON text, pictures, Whisper transcription
+    hear.py        a spoken reply heard and graded (Gemini in one call, or Whisper + Groq with Gemini listening after)
     audio.py       ffmpeg conversion/splitting, transcription with speakers
     assessment.py  notes, skills, scorecard, JD requirements + coverage, structured summary
     claims.py      the claims tracker (resume and interview claims, checked or not)
@@ -17,9 +19,11 @@ from .claims import claims
 from .client import GeminiBusy, call, client, context, ocr, read_code
 from .coding import generate_coding_problem, plan_coding_questions, review_snapshot
 from .questions import evaluate_answer, generate_followups, generate_questions
-from .hear import hear_and_grade, map_evidence, typed_integrity
+from .client import groq_now, hurry, live, set_live
+from .groq import GroqSkip, enabled as groq_enabled
+from .hear import hear_and_grade, hear_fast, listen_integrity, map_evidence, typed_integrity
 from .speech import tts
 
-__all__ = ["GeminiBusy", "call", "client", "context", "ocr", "read_code", "generate_questions", "generate_followups", "evaluate_answer", "hear_and_grade", "map_evidence", "typed_integrity",
+__all__ = ["GeminiBusy", "call", "client", "context", "ocr", "read_code", "generate_questions", "generate_followups", "evaluate_answer", "hear_and_grade", "hear_fast", "listen_integrity", "groq_enabled", "GroqSkip", "hurry", "live", "set_live", "groq_now", "map_evidence", "typed_integrity",
            "to_flac", "split_audio", "transcribe", "update_notes", "extract_skills", "evaluate", "extract_requirements", "coverage", "summarize", "claims",
            "plan_coding_questions", "generate_coding_problem", "review_snapshot", "tts"]

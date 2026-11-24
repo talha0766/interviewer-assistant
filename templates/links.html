@@ -64,6 +64,9 @@ How do you decide when to add a cache?"></textarea></label>
         <label>Questions<input name="sCount" type="number" value="6" min="1" max="20"></label>
         <label>Follow-ups per question
           <select name="sFollow"><option value="0">none</option><option value="1" selected>up to 1</option><option value="2">up to 2</option></select></label>
+        <label title="How long the candidate can stay quiet before their answer is taken as finished. They can also press Done.">Stop listening after a pause of
+          <select name="sSilence"><option value="4">4 s</option><option value="6">6 s</option><option value="8" selected>8 s</option>
+            <option value="10">10 s</option></select></label>
       </div>
       <label class="inline"><input type="checkbox" name="sCover" value="1" checked> Follow the job requirements (ask about untested ones)</label>
       <label class="inline"><input type="checkbox" name="sCaptions" value="1" checked> Show captions</label>

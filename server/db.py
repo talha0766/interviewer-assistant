@@ -1,4 +1,5 @@
 """SQLite storage for interview sessions, questions, transcript segments and AI artifacts."""
+import contextlib
 import json
 import sqlite3
 import threading
@@ -8,6 +9,34 @@ from . import config
 
 DB_PATH = config.DB_PATH
 _lock = threading.Lock()
+_bound = threading.local()
+
+
+@contextlib.contextmanager
+def interview(sid):
+    """Background work for interview sid (a kept answer, notes, coverage, claims, a scorecard). Interview numbers are
+    reused, so if this one is deleted meanwhile and a new interview gets its number, this thread's writes for it
+    (artifacts, questions, transcript lines) are dropped instead of landing in the new interview."""
+    with _conn() as c:
+        row = c.execute("SELECT created_at FROM sessions WHERE id=?", (sid,)).fetchone()
+    prev = getattr(_bound, "map", None)
+    _bound.map = {**(prev or {}), int(sid): row[0] if row else None}
+    try:
+        yield
+    finally:
+        _bound.map = prev
+
+
+def _gone(c, sid):
+    """True if this thread works for an earlier interview with this number (see interview())."""
+    m = getattr(_bound, "map", None)
+    if not m or int(sid) not in m:
+        return False
+    row = c.execute("SELECT created_at FROM sessions WHERE id=?", (sid,)).fetchone()
+    if row and row[0] == m[int(sid)]:
+        return False
+    print(f"[db] interview {sid} was deleted while work for it was running: that result is dropped", flush=True)
+    return True
 
 
 def _conn():
@@ -216,6 +245,8 @@ def add_questions(sid, kind, items):
     now = time.time()
     with _lock, _conn() as c:
         ids = []
+        if _gone(c, sid):
+            return ids
         for it in items:
             cur = c.execute(
                 "INSERT INTO questions (session_id, kind, payload, created_at) VALUES (?,?,?,?)",
@@ -276,6 +307,8 @@ def add_segments(sid, segments, source):
     """Stores transcript lines; returns their ids (in order)."""
     now, ids = time.time(), []
     with _lock, _conn() as c:
+        if _gone(c, sid):
+            return ids
         for s in segments:
             cur = c.execute(
                 "INSERT INTO segments (session_id, speaker, text, t_start, source, created_at) VALUES (?,?,?,?,?,?)",
@@ -384,6 +417,8 @@ def delete_artifact(sid, kind):
 # ---------- artifacts (notes, skills, scorecard, notes_cursor) ----------
 def set_artifact(sid, kind, payload):
     with _lock, _conn() as c:
+        if _gone(c, sid):
+            return
         c.execute(
             "INSERT INTO artifacts (session_id, kind, payload, updated_at) VALUES (?,?,?,?)"
             " ON CONFLICT(session_id, kind) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at",

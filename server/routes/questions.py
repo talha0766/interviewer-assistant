@@ -1,4 +1,5 @@
 """Questions: generate, follow-ups, mark asked (with the transcript clock), grade one answer."""
+import contextlib
 import time
 
 from flask import Blueprint, jsonify
@@ -22,7 +23,9 @@ def generate(sid):
         if b.get("if_empty"):
             if prepare.wait_for(sid, {int(x) for x in b.get("exclude") or []}, timeout=300):
                 return jsonify(db.get_questions(sid))
-        prepare.generate(sid, int(b.get("count", 12)), b.get("focus", ""))
+        n = int(b.get("count", 12))
+        with ai.live() if b.get("if_empty") and n <= 2 else contextlib.nullcontext():   # the interview is waiting
+            prepare.generate(sid, n, b.get("focus", ""))
         return jsonify(db.get_questions(sid))
     except Exception as e:
         return err(e)

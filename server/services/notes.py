@@ -17,6 +17,8 @@ def update(sid, force=False):
         return
     try:
         s = db.get_session(sid)
+        if not s:                                # deleted meanwhile
+            return
         cursor = (db.get_artifact(sid, "notes_cursor") or {}).get("last_id", 0)
         new = db.get_segments(sid, since_id=cursor)
         if not new:
@@ -31,6 +33,8 @@ def update(sid, force=False):
             coverage.refresh_soon(sid)
         if _runs[sid] % 3 == 0:
             db.set_artifact(sid, "skills", ai.extract_skills(s, db.transcript_text(sid)))
+    except ai.GeminiBusy as e:                   # busy: the notes catch up next time; one line, not a traceback
+        print(f"[notes {sid}] not updated this time: {str(e).split(':')[0]}", flush=True)
     except Exception:
         traceback.print_exc()
     finally:
@@ -38,7 +42,10 @@ def update(sid, force=False):
 
 
 def update_soon(sid):
-    threading.Thread(target=update, args=(sid,), daemon=True).start()
+    def run():
+        with db.interview(sid):
+            update(sid)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def forget(sid):

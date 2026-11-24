@@ -19,16 +19,22 @@ export async function renderIntegrity(el, sid) {
   const CK = { explained: "ok", partly: "warn", not_explained: "bad" };
   const checkCell = (c) => c ? `<span class="ck ck-${CK[c.verdict] || ""}" title="${esc(c.question + (c.note ? "\n\n" + c.note : ""))}">${esc(c.label)} (${c.score}/5)</span>` : "";
   if (!d.timeline.length && !d.counts.length && !d.snapshots.length && !(d.answers || []).length) { el.innerHTML = EMPTY; return; }
-  const V = { likely: '<b class="off">likely</b>', possible: "<b>possible</b>", unlikely: '<span class="hint">unlikely</span>' };
-  const pc = (x) => (x === null || x === undefined ? "" : x + "%");
-  const answers = (d.answers || []).length ? `<h4>AI-written or read-out answers</h4><p><b>${esc(d.answers_line)}</b></p>
-    <table class="ig-table ig-answers"><tr><th>Answer to</th><th>AI-like</th><th>Read out</th><th></th><th>Asked about it</th></tr>
-      ${d.answers.map((a) => `<tr class="main"><td>${a.is_check ? "<span class=\"hint\">(check)</span> " : ""}${esc(a.question)}…${a.typed ? " <span class=\"hint\">(typed)</span>" : ""}</td>
-        <td>${pc(a.ai_like)}</td><td>${pc(a.reading)}</td><td>${V[a.verdict] || ""}</td><td>${checkCell(a.check)}</td></tr>
-        ${a.why ? `<tr class="why"><td colspan="5">${esc(a.why)}</td></tr>` : ""}`).join("")}</table>
+  // Answers and flags as compact lists, not tables: the workspace's right-hand panel is narrow (~340 px).
+  const V = { likely: '<span class="igv igv-bad">likely</span>', possible: '<span class="igv igv-warn">possible</span>',
+              unlikely: '<span class="igv">unlikely</span>' };
+  const pc = (x, name) => (x === null || x === undefined ? "" : `<span class="igp">${name} <b>${x}%</b></span>`);
+  const answers = (d.answers || []).length ? `<h4>AI-written or read-out answers</h4><p><b>${esc((d.answers_line || "").replace(/^AI-written or read-out answers: /, ""))}</b></p>
+    <div class="ig-list">
+      ${d.answers.map((a) => `<div class="ig-item">
+        <div class="ig-q">${a.is_check ? '<span class="hint">(check)</span> ' : ""}${esc(a.question)}…${a.typed ? ' <span class="hint">(typed)</span>' : ""}</div>
+        <div class="ig-meta">${V[a.verdict] || ""}${pc(a.ai_like, "AI-like")}${pc(a.reading, "read out")}${a.check ? `<span class="igp">asked about it: ${checkCell(a.check)}</span>` : ""}</div>
+        ${a.why ? `<div class="ig-why" title="click to show all">${esc(a.why)}</div>` : ""}
+      </div>`).join("")}
+    </div>
     <p class="hint">From Gemini listening to each answer (how scripted or AI-phrased it sounds, compared with an
       AI-written answer to the same question) and what the browser saw while it was given (copying the question,
       leaving the page, pasting). Likely = 60% or more, or the question copied and an answer pasted back.</p>` : "";
+  el.onclick = (ev) => { const w = ev.target.closest(".ig-why"); if (w) w.classList.toggle("open"); };   // long reasons: click for all
   el.innerHTML = `<div class="integrity-report"><p><b>Sources:</b> ${d.sources.map((s) => SRC[s] || s).join(", ")}</p>
     <p class="hint">Flags for you to review, not verdicts: people look away while thinking, lighting or glasses confuse the
       face tracking, and well-prepared people can sound polished.</p>
@@ -42,8 +48,12 @@ export async function renderIntegrity(el, sid) {
     ${answers}
     ${d.snapshots.length ? `<div class="ig-snaps">${d.snapshots.map((x) => `<a href="/api/integrity/snapshot/${encodeURIComponent(x.name)}" target="_blank"
         title="${mmss(x.t)} · ${x.kind === "phone" ? "phone" : "more than one person"}${x.checked === false ? ` · Gemini: not so (${esc(x.what || "")})` : x.checked ? " · Gemini: yes" : ""}"><img src="/api/integrity/snapshot/${encodeURIComponent(x.name)}" alt="snapshot"${x.checked === false ? ' class="rejected"' : ""}></a>`).join("")}</div>` : ""}
-    ${d.timeline.length ? `<table class="ig-table"><tr><th>Time</th><th>Flag</th><th>Source</th><th>Length</th><th></th></tr>
-      ${d.timeline.map((e) => `<tr><td>${mmss(e.t)}</td><td>${esc(e.label)}</td><td>${SRC[e.src] || e.src}</td>
-        <td>${e.dur ? e.dur + " s" : ""}</td><td>${e.confirmed ? "<b>✓ both</b>" : esc(e.detail)}</td></tr>`).join("")}</table>` : ""}
+    ${d.timeline.length ? `<h4>Timeline</h4><div class="ig-list ig-tl">
+      ${d.timeline.map((e) => `<div class="ig-item">
+        <div class="ig-row"><span class="ig-t">${mmss(e.t)}</span><b>${esc(e.label)}</b>
+          <span class="hint">${SRC[e.src] || e.src}${e.dur ? ` · ${e.dur} s` : ""}</span>${e.confirmed ? ' <b class="igv igv-bad">✓ both</b>' : ""}</div>
+        ${e.detail && !e.confirmed ? `<div class="ig-why ig-sub">${esc(e.detail)}</div>` : ""}
+      </div>`).join("")}
+    </div>` : ""}
     </div>`;
 }

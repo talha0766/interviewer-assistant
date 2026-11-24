@@ -21,7 +21,7 @@ function render(links) {
     return `<div class="lk" data-id="${l.id}">
       <div class="row"><span class="title">${esc(l.role_title || "Interview")}${l.company ? ` · ${esc(l.company)}` : ""}</span>
         ${l.problem ? `<span class="off">${esc(l.problem.replace("This interview link ", "").replace(/\.$/, ""))}</span>` : ""}
-        <span class="meta">${used}${l.template ? ` · template "${esc(l.template)}"` : ""}${l.rubric?.length ? ` · rubric of ${l.rubric.length}` : ""}${l.questions?.length ? ` · ${l.questions.length} fixed` : ""} · ${s.sCount || "?"} questions${s.sCoding ? " + coding" : ""}${s.sWarmup ? " · warm-up" : ""}${s.sRequireCamera ? " · camera" : ""}${s.sRequireFullscreen ? " · full screen" : ""}${l.expires ? ` · until ${esc(l.expires)}` : ""} · made ${when(l.created_at)}</span></div>
+        <span class="meta">${used}${l.template ? ` · template "${esc(l.template)}"` : ""}${l.rubric?.length ? ` · rubric of ${l.rubric.length}` : ""}${l.questions?.length ? ` · ${l.questions.length} fixed` : ""} · ${s.sCount || "?"} questions${s.sSilence ? ` · ${s.sSilence} s pause` : ""}${s.sCoding ? " + coding" : ""}${s.sWarmup ? " · warm-up" : ""}${s.sRequireCamera ? " · camera" : ""}${s.sRequireFullscreen ? " · full screen" : ""}${l.expires ? ` · until ${esc(l.expires)}` : ""} · made ${when(l.created_at)}</span></div>
       <div class="row"><code>${esc(url)}</code>
         <button class="tiny copy" data-url="${esc(url)}">Copy link</button>
         <button class="tiny ghost toggle" data-on="${l.active ? 0 : 1}">${l.active ? "Turn off" : "Turn on"}</button>

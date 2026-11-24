@@ -6,6 +6,7 @@ import tempfile
 from google.genai import types
 
 from .. import config
+from . import groq
 from .client import call, client
 from .schemas import SEGMENTS
 
@@ -41,6 +42,13 @@ def transcribe(session, audio: bytes, mime: str, source: str, recent_transcript=
       'candidate' -> mock interview: the person practising answers into their mic => every word is the Candidate
     keep_fillers: keep filler words, each in braces ({um}, {you know}), for delivery feedback
     """
+    if source in WHO and groq.enabled() and len(audio) < 24 * 1024 * 1024:
+        try:
+            return whisper(session, audio, mime, WHO[source], recent_transcript, keep_fillers)
+        except groq.GroqSkip:
+            pass
+        except Exception as e:
+            print(f"[transcribe] Groq didn't answer ({str(e)[:160]}); using Gemini", flush=True)
     prompt = transcribe_prompt(session, source, recent_transcript, keep_fillers)
     if len(audio) > 18 * 1024 * 1024:  # large uploaded recordings go through the Files API
         with tempfile.NamedTemporaryFile(suffix=".flac", delete=False) as f:
@@ -50,6 +58,33 @@ def transcribe(session, audio: bytes, mime: str, source: str, recent_transcript=
     else:
         part = types.Part.from_bytes(data=audio, mime_type=mime)
     return call(prompt, SEGMENTS, parts=[part], model=config.AUDIO_MODEL)["segments"]
+
+
+WHO = {"mic": "Interviewer", "tab": "Candidate", "candidate": "Candidate"}   # one speaker: Whisper can do it ("room": Gemini)
+EXT = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/wav": "wav",
+       "audio/x-wav": "wav", "video/webm": "webm", "video/mp4": "mp4"}
+
+
+def to_wav(data: bytes, suffix=".flac") -> bytes:
+    with tempfile.TemporaryDirectory() as d:
+        src, dst = os.path.join(d, "in" + suffix), os.path.join(d, "out.wav")
+        with open(src, "wb") as f:
+            f.write(data)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-ac", "1", "-ar", "16000", dst], check=True)
+        with open(dst, "rb") as f:
+            return f.read()
+
+
+def whisper(session, audio: bytes, mime: str, speaker: str, recent_transcript="", keep_fillers=False):
+    """One speaker's audio -> segments like Gemini's ({speaker, start_sec, text}), through Groq's Whisper. Its prompt
+    carries the names and technical terms (spelling) and the last thing said (context)."""
+    ext = EXT.get((mime or "").split(";")[0])
+    if not ext:                                      # FLAC and anything else: Groq's list doesn't include it
+        audio, ext = to_wav(audio, "." + ((mime or "x/flac").split("/")[-1].split(";")[0] or "flac")), "wav"
+    terms = " ".join(filter(None, [session.get("candidate_name"), session.get("role_title"), session.get("company")]))
+    hint = (terms + ". " + " ".join((recent_transcript or "").split()[-40:])).strip()
+    segs = groq.transcribe(audio, "clip." + ext, hint, keep_fillers)
+    return [{"speaker": speaker, "start_sec": s["start"], "end_sec": s["end"], "text": s["text"]} for s in segs]
 
 
 def transcribe_prompt(session, source: str, recent_transcript="", keep_fillers=False) -> str:

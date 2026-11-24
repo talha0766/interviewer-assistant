@@ -83,6 +83,11 @@ def _run(app, kid, first_wait=RETRY_EVERY):
     if not k:
         return
     sid, end, n = k["session_id"], k["created_at"] + RETRY_FOR, 0
+    with db.interview(sid):                 # (deleted meanwhile and its number reused: nothing lands in the new one)
+        _replay(app, k, kid, sid, end, n, first_wait)
+
+
+def _replay(app, k, kid, sid, end, n, first_wait):
     try:
         wait_s = first_wait
         while True:

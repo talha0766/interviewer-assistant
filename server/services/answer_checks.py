@@ -107,7 +107,7 @@ def from_audio(sid, q, heard, duration, dlv=None, up=None):
                for k in AUDIO_FLAGS}
         stats = ""
         if dlv:
-            if (dlv.get("words") or 0) >= 40 and (dlv.get("fillers_per_min") or 0) < 1 and not dlv.get("long_pauses"):
+            if not heard.get("later") and (dlv.get("words") or 0) >= 40 and (dlv.get("fillers_per_min") or 0) < 1 and not dlv.get("long_pauses"):
                 pct["reading"] = min(100, pct["reading"] + 20)    # a long answer with no fillers and no pauses to think
             stats = (f" · {dlv.get('fillers_per_min', 0)} fillers/min, {dlv.get('wpm') or '?'} wpm, "
                      f"{dlv.get('long_pauses', 0)} long pauses" + (f", {dlv['latency']:.0f} s before answering"
@@ -127,6 +127,35 @@ def from_audio(sid, q, heard, duration, dlv=None, up=None):
         if events:
             integrity.report(sid, "audio", events)
         return pct
+    except Exception:
+        traceback.print_exc()
+
+
+def listen_later(sid, s, q, audio, said, latency, duration, pct, entry):
+    """After Groq heard the answer (no ears): Gemini listens to it for another voice, typing and reading out, in the
+    background -> a terminal line, flags for new scores at INTEGRITY_AUDIO_FLAG or more, and the report's row updated
+    (read out = the higher of the text's and the audio's). Never fatal; if Gemini is busy, only the text scores stay."""
+    try:
+        try:
+            r = ai.listen_integrity(s, audio, "audio/flac", said, latency) or {}
+        except Exception as e:
+            integrity.say(sid, f"audio not listened to ({str(e)[:80]}): other voice and typing unknown"
+                          + (f" · {question_tag(q)}" if question_tag(q) else ""))
+            integrity.note_answer(sid, {**entry, "note": "; ".join(filter(None, [entry.get("note"), "audio not checked"]))[:200]})
+            return
+        old = pct or {}
+        new = {k: max(0, min(100, int(r.get(k) or 0))) for k in ("other_voice", "typing", "reading")}
+        new["reading"] = max(new["reading"], old.get("reading", 0))
+        qn = question_tag(q)
+        integrity.say(sid, "audio, listened: " + ", ".join(f"{AUDIO_NAMES[k]} {new[k]}%" for k in new)
+                      + (f" · {qn}" if qn else "") + (f" · {r.get('note')}" if r.get("note") else ""))
+        dur = float(duration) if (duration or "").replace(".", "", 1).isdigit() else 0.0
+        events = [{"kind": k, "at": time.time() - dur, "dur": dur,
+                   "detail": "; ".join(filter(None, [f"{new[k]}%", qn, r.get("note", "")]))[:120]}
+                  for k in new if new[k] >= config.INTEGRITY_AUDIO_FLAG > old.get(k, 0)]   # (not flagged already)
+        if events:
+            integrity.report(sid, "audio", events)
+        integrity.note_answer(sid, {**entry, **new, "note": "; ".join(filter(None, [entry.get("note"), r.get("note")]))[:200]})
     except Exception:
         traceback.print_exc()
 

@@ -45,6 +45,24 @@ FALLBACK_MODELS = [m.strip() for m in (os.getenv("GEMINI_FALLBACK_MODEL") or (
     "gemini-3.5-flash" if MODEL == "gemini-3.5-flash-lite" else "gemini-3.5-flash-lite")).split(",") if m.strip()]
 FALLBACK_MODEL = FALLBACK_MODELS[0]
 MAX_CTX_CHARS = int(os.getenv("MAX_DOC_CHARS", 40000))  # per field (JD / company / resume / other); ~10k tokens
+# Groq (optional): when GROQ_API_KEY is set, text calls, pictures and single-speaker transcription go to Groq first
+# (faster, and no Gemini "busy" waits); Gemini is the fallback, and still does what only it can (server/ai/groq.py).
+GROQ_API_KEY = (os.getenv("GROQ_API_KEY") or "").strip().strip('"').strip("'")
+# text models, tried in order: each has its own free-plan allowance, so when one is used up the next takes over
+GROQ_MODELS = [m.strip() for m in os.getenv("GROQ_MODEL", "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b").split(",")
+               if m.strip()]
+GROQ_MODEL = GROQ_MODELS[0] if GROQ_MODELS else ""
+# live = only calls someone is waiting on during an interview (the reply to an answer, the next question, the coding
+# problem, code on a shared screen); background work (notes, coverage, claims, scorecard) stays on Gemini.
+# all = every text call.
+GROQ_USE = os.getenv("GROQ_USE", "live").strip().lower()
+GROQ_CTX_CHARS = int(os.getenv("GROQ_CTX_CHARS", 2000))       # per field (JD / resume / ...) in calls sent to Groq
+GROQ_MAX_OUT = int(os.getenv("GROQ_MAX_OUT", 2500))           # reply tokens allowed (Groq counts them in its limits)
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")   # (Llama 4 Scout was shut down in July 2026)
+GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+GROQ_STT_LANGUAGE = os.getenv("GROQ_STT_LANGUAGE", "en")     # empty = let Whisper detect it
+GROQ_TIMEOUT = _float("GROQ_TIMEOUT", 60)
+GROQ_REASONING = os.getenv("GROQ_REASONING", "low")         # gpt-oss reasoning effort: low is fastest
 TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts")
 TTS_VOICE = os.getenv("GEMINI_TTS_VOICE", "Kore")
 TTS_STYLE = "a warm, professional job interviewer; clear, natural and unhurried"
@@ -96,6 +114,14 @@ def report():
     else:
         print(f"[config] NO Gemini API key. Expected a line GEMINI_API_KEY=... in {ENV_PATH} "
               f"(file {'exists' if ENV_PATH.exists() else 'NOT FOUND'})")
+    g = GROQ_API_KEY
+    if g:
+        print(f"[config] Groq API key loaded ({g[:4]}…{g[-4:]}): "
+              + ("every text call" if GROQ_USE == "all" else "the interview's live calls (replies, questions, code)")
+              + f" and transcription go to Groq ({', '.join(GROQ_MODELS)}; {GROQ_STT_MODEL}); "
+              "Gemini does the rest and takes over when Groq is used up", flush=True)
+    else:
+        print("[config] no Groq API key: everything goes to Gemini (add GROQ_API_KEY=... to .env for faster replies)")
 
 # ---- Bot version: the interviewer joins a meeting as a guest through Attendee (self-hosted in Docker) ----
 ATTENDEE_URL = os.getenv("ATTENDEE_URL", "http://localhost:8000").rstrip("/")

@@ -19,6 +19,8 @@ def _docs_key(session):
 def requirements(sid):
     """The JD's requirement checklist, extracted once (again if the JD changes)."""
     s = db.get_session(sid)
+    if not s:                                  # deleted
+        return []
     key = _docs_key(s)
     saved = db.get_artifact(sid, "requirements") or {}
     if saved.get("key") != key or not saved.get("items"):
@@ -36,11 +38,16 @@ def refresh(sid, wait=True):
         saved = db.get_artifact(sid, "coverage") or {}
         if not wait and saved.get("items") and saved.get("seg_max") == _seg_max(sid):
             return saved                       # nothing new said since the last refresh: skip the call
+        if not db.get_session(sid):            # deleted meanwhile
+            return None
         reqs = requirements(sid)
         qs = [{"id": q["id"], "question": q["question"][:300], "skill": q.get("skill", ""),
                "grade": (q.get("evaluation") or {}).get("score"), "asked": bool(q.get("asked"))}
               for q in db.get_questions(sid)]
-        items = ai.coverage(history.session(sid), reqs, qs, db.transcript_text(sid, ids=True))
+        s = history.session(sid)
+        if not s:                              # deleted meanwhile
+            return None
+        items = ai.coverage(s, reqs, qs, db.transcript_text(sid, ids=True))
         imp = {r["requirement"]: r for r in reqs}
         for it in items:                       # keep importance / area next to each item
             r = imp.get(it["requirement"], {})
@@ -74,7 +81,8 @@ def current(sid):
 def refresh_soon(sid):
     def run():
         try:
-            refresh(sid, wait=False)
+            with db.interview(sid):
+                refresh(sid, wait=False)
         except ai.GeminiBusy as e:               # busy: the coverage stays as it was; one line, not a traceback
             print(f"[coverage {sid}] not updated this time: {str(e).split(':')[0]}", flush=True)
         except Exception:

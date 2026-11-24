@@ -137,20 +137,21 @@ export async function start() {
   const leads = Array.from({ length: count }, (_, i) => (i ? pick(LEADS) : ""));
   const spokenText = (q, lead) => lead + (q.spoken || q.question);
   const ahead = (p, i) => p.then((q) => { prefetchQuestion(q, leads[i]); return q; });   // its voice, made ahead
-  const settle = async (p, msg) => {                   // the promise's value; a "one moment" only if it's slow
+  const settle = async (p, msg, lines = HOLD_NEXT) => {   // the promise's value; a "one moment" only if it's slow
     const WAIT = {}, v = await Promise.race([p, new Promise((r) => setTimeout(() => r(WAIT), 300))]);
     if (v !== WAIT) return v;
     av.setState("thinking"); setStatus(msg);
-    return p;
+    const stop = holdOn(lines, [1200, 20000]);         // said aloud too, not only on screen
+    try { return await p; } finally { await stop(); }
   };
   av.react?.({ mood: "happy", gesture: "handup" });   // 3D: a friendly wave hello
   const introSpoken = say(introText(count));          // queues the intro's sentences first...
-  ACKS.forEach((a) => prefetch(a));                    // (the short acknowledgements, ready for later)
+  [...ACKS, HOLD_FIRST[0], HOLD_NEXT[0], HOLD_CODING[0], HOLD_ANSWER[0]].forEach((a) => prefetch(a));   // (short lines, ready for later)
   const first = ahead(firstP, 0);                      // ...then question 1 behind them
   await introSpoken;
   if (endedEarly()) return;
   if (cfg().warmup) { await warmupQuestion(); if (endedEarly()) return; }
-  let q = await settle(first, "One moment, I'm getting the first question ready…");
+  let q = await settle(first, "One moment, I'm getting the first question ready…", HOLD_FIRST);
   if (endedEarly()) return;
   if (!q) { toast("⚠ Couldn't prepare the questions. Please try again in a minute.", 9000); return reset(); }
 
@@ -172,7 +173,10 @@ export async function start() {
   if (!S.stop && cfg().coding) {
     if (!codingQ && codingP) {
       av.setState("thinking"); setStatus("Preparing the coding problem…");
+      const stop = holdOn(HOLD_CODING, [300, 20000]);
       codingQ = await codingP;
+      if (!codingQ && !S.stop) codingQ = await newCodingProblem().catch(() => null);   // once more (the server has built-in ones)
+      await stop();
     }
     const how = cfg().meeting ? "The problem is on my screen. Write your solution in your own editor and share your " +
       "screen, or paste your code into the chat, and talk me through it. Tell me when you're done. " : "";
@@ -182,6 +186,19 @@ export async function start() {
 }
 
 const ACKS = ["Mm-hm.", "Okay.", "Right.", "Mm-hm, okay."], ACK_AFTER_MS = 900;   // short acknowledgements
+// said aloud while something slow runs (the first line, then the second if it's still slow), so the interviewer
+// doesn't sit in silence
+const HOLD_FIRST = ["Give me just a moment to pull up the first question.", "Sorry, this is taking a little longer than usual. Thanks for bearing with me."];
+const HOLD_NEXT = ["One moment.", "Sorry, just a little longer."];
+const HOLD_CODING = ["Give me a moment to pull up the coding problem.", "Sorry, it's taking a little longer than usual. Nearly there."];
+const HOLD_ANSWER = ["Give me a second to think about that.", "Sorry, this is taking me a little longer than usual."];
+
+// Says lines[i] after at[i] ms unless stopped first. -> stop(): cancels the rest and waits for a line in progress.
+function holdOn(lines, at) {
+  let speaking = null;
+  const timers = at.map((ms, i) => setTimeout(() => { if (!S.stop && lines[i]) speaking = say(lines[i]); }, ms));
+  return async () => { timers.forEach(clearTimeout); if (speaking) await speaking.catch(() => {}); };
+}
 const MAX_REPLACED = 2;   // questions asked in place of ones the candidate couldn't answer, per interview
 const REQ_LEADS = [(r) => `I'd also like to hear about ${r}. `, (r) => `Let's talk about ${r}. `, (r) => `Next, ${r}. `];
 
@@ -195,8 +212,10 @@ async function coveredRun(queue) {
     let next = { question: queue[0] };                 // the first question: nothing answered yet, use the plan
     if (i || replacing) {
       av.setState("thinking"); setStatus("Deciding what to ask next…"); caption("");
+      const stop = holdOn(HOLD_NEXT, [1500, 20000]);
       next = await api(`/api/mock/${SID}/next`, { json: { asked } })
         .catch(() => ({ question: mainQueue().find((q) => !q.coding && !asked.includes(q.id)) }));   // fall back to the plan
+      await stop();
       if (replacing && (!next?.question || next.done)) next = { question: await anotherQuestion(asked) };
     }
     if (S.stop || !next?.question || next.done) break;
@@ -337,6 +356,7 @@ async function askThread(q, lead, depth, check = false) {
     // a short "Mm-hm." if the reply takes a moment, so the silence doesn't feel like lag (made at the start)
     let acked = null;
     const ackT = setTimeout(() => { if (!S.stop) acked = say(pick(ACKS)); }, ACK_AFTER_MS);
+    const holding = holdOn(HOLD_ANSWER, [7000, 22000]);   // still waiting after the "Mm-hm": say so, don't go silent
     try {
       // Gemini busy (503): the answer is kept and sent again after a pause, rather than asking for it again
       for (let busy = 0; ; busy++) {
@@ -350,13 +370,14 @@ async function askThread(q, lead, depth, check = false) {
       }
     }
     catch (e) {
-      clearTimeout(ackT); if (acked) await acked;
+      clearTimeout(ackT); if (acked) await acked; await holding();
       toast("⚠ " + e.message, 9000);
       if (++errors >= 2 || S.stop) { av.setState("idle"); return; }
       await say("Sorry, something went wrong on my side. Could you give that answer one more time?");
       continue;
     }
     clearTimeout(ackT); if (acked) await acked;        // (the acknowledgement finishes before the reply)
+    await holding();
     if (!res.evaluation) {
       const t = res.turn;                               // not an answer: reply, then keep listening (turn step)
       if (t?.clear_typed) { $("#typed").value = ""; }   // "repeat that" typed in the box isn't part of the answer

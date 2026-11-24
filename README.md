@@ -43,6 +43,7 @@ python app.py                        # then open http://localhost:5050 in Chrome
 
 What the terminal should say when it starts:
 - `[config] Gemini API key loaded` — if it says the key is missing, check `.env`.
+- `[config] Groq API key loaded` — only if you added `GROQ_API_KEY` (optional, see below).
 - `[kokoro] voice ready, exact lip sync` — if it says `no model`, run step 4 (the app still works, with a Gemini voice).
 
 Good to know:
@@ -125,8 +126,8 @@ overlay.py                 the pinned see-through overlay window (pywebview)
 server/
   config.py                every setting, read from .env
   db.py  extract.py  coding_sources.py
-  ai/                      Gemini: client.py (call + backup model), schemas.py, prompts.py,
-                           questions.py, audio.py, assessment.py, coding.py, speech.py
+  ai/                      client.py (call: Groq first, then Gemini + backup model), groq.py, schemas.py, prompts.py,
+                           questions.py, hear.py, audio.py, assessment.py, claims.py, coding.py, speech.py
   voice/                   kokoro.py + visemes.py (3D interviewers' voice and mouth shapes)
   services/                grading.py, notes.py, recording.py, report.py, mock.py, bot.py, roles.py, deferred.py,
                            answer_checks.py (integrity checks on one answer), voice_ahead.py,
@@ -151,6 +152,15 @@ The browser files are plain ES modules (no build step). In the mock page's conso
 
 ## Notes
 - Models are set in `.env`. The default is `gemini-3.5-flash` for everything. Any Gemini model that accepts audio works for transcription.
+- **Groq (optional, faster; the free plan works).** Put `GROQ_API_KEY` in `.env` and the interview's live calls go to
+  Groq first: the reply to a spoken answer (Whisper writes it down, Groq decides the reply and grades it in a few
+  seconds), the next question, the coding problem and code on a shared screen. Transcription of one speaker (your
+  mic, the call tab) uses Groq's Whisper too. Gemini does the background work (notes, coverage, claims, scorecard),
+  listens to each answer afterwards for another voice, typing and reading out, and takes over whenever Groq is used
+  up. On the free plan each Groq model has its own allowance, so the app moves through `GROQ_MODEL`'s list (resting a
+  model for as long as Groq says) and keeps requests small (`GROQ_CTX_CHARS` of the resume and JD).
+  `GROQ_USE=all` sends every text call to Groq (for a paid plan). Answers then go to Groq as well as Google: tell
+  candidates both are used.
 - LeetCode's GraphQL endpoint is unofficial and may change. If it fails, the app shows a link to the topic page instead of failing.
 - Only titles, metadata and links to coding problems are shown, not the full problem text.
 - Recording laws differ by place. Always get the candidate's consent and tell them AI is being used.

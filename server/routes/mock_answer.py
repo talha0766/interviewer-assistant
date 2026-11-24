@@ -1,6 +1,7 @@
 """Mock interview API, the answer: POST /api/mock/<sid>/answer (registered on the mock blueprint in routes/mock.py,
 so its endpoint stays "mock.answer"). Hear it, decide what kind of reply it is, grade it, run the integrity checks on
 it (services/answer_checks.py), keep it for later if Gemini is busy (services/deferred.py)."""
+import contextlib
 import os
 import random
 import threading
@@ -15,6 +16,24 @@ from ..services import access, ailike, answer_audio, answer_checks, console, cov
 from .common import err, need_session, own_question
 
 _graded: dict[int, int] = {}     # graded mock answers per interview since the server started (notes every 3rd)
+
+
+def _hear_fast(sid, s, q, raw, ext, args):
+    """Groq's hearing of the reply (ai.hear_fast), or None to use Gemini's: Groq not set up, it heard nothing, or it
+    failed (one terminal line)."""
+    if not ai.groq_now():
+        return None
+    try:
+        t = time.time()
+        heard = ai.hear_fast(s, q, raw, "audio/" + (ext.lstrip(".") or "webm"), **args)
+        if heard:
+            print(f"[mock {sid}] heard by Groq in {time.time() - t:.1f} s ({heard.get('kind')})", flush=True)
+        return heard
+    except ai.GroqSkip:
+        return None
+    except Exception as e:
+        print(f"[mock {sid}] Groq couldn't hear the answer ({str(e)[:160]}); asking Gemini", flush=True)
+        return None
 
 
 def answer(sid):
@@ -57,10 +76,13 @@ def answer(sid):
             audio = ai.to_flac(raw, ext)
             lat = request.form.get("latency") or ""
             hearing = True
-            heard = ai.hear_and_grade(s, q, audio, "audio/flac", db.transcript_text(sid, last_n=12), earlier,
-                                      typed_answer, grading.thread(sid, q), grade=not partial,
-                                      latency=float(lat) if lat.replace(".", "", 1).isdigit() else None,
-                                      **({"browser": bnote} if bnote else {}))
+            args = dict(recent=db.transcript_text(sid, last_n=12), earlier=earlier, typed=typed_answer,
+                        thread=grading.thread(sid, q), grade=not partial,
+                        latency=float(lat) if lat.replace(".", "", 1).isdigit() else None, **({"browser": bnote} if bnote else {}))
+            heard = _hear_fast(sid, s, q, raw, ext, args)   # Whisper + Groq, when set up: the reply comes sooner
+            if heard is None:
+                with ai.hurry() if not replay else contextlib.nullcontext():   # live: a busy Gemini -> kept for later, soon
+                    heard = ai.hear_and_grade(s, q, audio, "audio/flac", **args)
             hearing = False
             if (heard or {}).get("kind") not in ("answer", "skip"):   # answers: below, with the delivery numbers
                 answer_checks.from_audio(sid, q, heard, request.form.get("duration"))
@@ -167,6 +189,9 @@ def answer(sid):
             print(f"[integrity {sid}] {why}: a check question comes next", flush=True)
         if q.get("check"):                               # skipping it counts as not explaining it
             answer_checks.record_check(sid, q, ev)
+        if (heard or {}).get("later") and audio:         # heard by Groq: Gemini listens for another voice etc. now
+            threading.Thread(target=answer_checks.listen_later, daemon=True,
+                             args=(sid, s, q, audio, spoken, timing.get("latency"), request.form.get("duration"), pct, entry)).start()
         if not heard and typed and not skipped:          # typed only: no audio call scored it, so check the text
             threading.Thread(target=answer_checks.typed_ai_check, args=(sid, s, q, typed, bnote, up, entry), daemon=True).start()
         attempts = (q.get("attempts") or []) + [{"at": time.time(), "answer": spoken, "typed": typed, "evaluation": ev,

@@ -35,6 +35,11 @@ def create_app():
     import re
     big = re.compile(r"^/api/sessions/\d+/recording$")   # the only upload that may be a whole meeting (4 GB)
 
+    @app.before_request   # the mock interview's own calls are live: Groq first, if set up (config.GROQ_USE)
+    def _live():
+        from . import ai
+        ai.set_live(request.path.startswith("/api/mock/"))
+
     @app.before_request   # anything else over MAX_REQUEST_BYTES is turned away before it's read
     def _size():
         if big.match(request.path):

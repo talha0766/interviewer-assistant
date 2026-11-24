@@ -5,7 +5,7 @@ import time
 from flask import Blueprint, g, jsonify, request
 
 from .. import ai, db
-from ..services import access, console, coverage, history, mock, rounds, voice_ahead
+from ..services import access, coding_bank, console, coverage, history, mock, rounds, voice_ahead
 from .common import body, err, need_session, own_question
 
 bp = Blueprint("mock", __name__, url_prefix="/api/mock")
@@ -126,8 +126,11 @@ def coding(sid):
     done = [q.get("title") for q in db.get_questions(sid) if q.get("coding")] + history.past_coding_titles(sid)
     try:
         p = ai.generate_coding_problem(s, done, b.get("difficulty") or "medium", b.get("focus") or "")
-    except Exception as e:
-        return err(e)
+    except Exception as e:                           # the AI is busy: a built-in problem, so the round still happens
+        p = coding_bank.pick(b.get("difficulty") or "medium", done)
+        if not p:
+            return err(e)
+        print(f"[mock {sid}] couldn't write a coding problem ({str(e)[:100]}); using the built-in \"{p['title']}\"", flush=True)
     qid = db.add_questions(sid, "generated", [mock.coding_question(p)])[0]
     return jsonify(db.get_question(qid))
 

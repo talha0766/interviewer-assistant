@@ -15,6 +15,7 @@ LINK_SETTINGS = {   # what an interview link sets (the mock page's settings ids)
     "sInterviewer": re.compile(r"^(2d|3d:[a-z]+)$"), "sVoice": re.compile(r"^[\w:]{1,40}$"),
     "sView": re.compile(r"^(head|upper|mid|full)$"), "sBackground": re.compile(r"^(office|room|plain)$"),
     "sCount": re.compile(r"^([1-9]|1\d|20)$"), "sFollow": re.compile(r"^[0-2]$"),
+    "sSilence": re.compile(r"^(4|6|8|10)$"),     # (not "never": a candidate who misses the Done button would sit in silence)
     "sCodingLevel": re.compile(r"^(easy|medium|hard)$"),
     "sAvatarLight": re.compile(r"^([2-9]\d|1\d\d|200)$"), "sRoomLight": re.compile(r"^([2-9]\d|1\d\d|200)$"),
 }

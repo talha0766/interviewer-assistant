@@ -11,7 +11,8 @@ from .common import need_session, read_files
 
 bp = Blueprint("candidate", __name__)
 
-FORCED = {"sListen": "mic", "sFeedback": "end", "sSilence": "8", "sFocus": "", "sOutput": ""}   # not up to a link
+FORCED = {"sListen": "mic", "sFeedback": "end", "sFocus": "", "sOutput": ""}   # not up to a link
+DEFAULTS = {"sSilence": "8"}                      # for links made before the link form had it
 
 
 def _cookie(resp, token):
@@ -59,7 +60,7 @@ def interview(sid):
     access.set_status(sid, "started")
     db.set_artifact(sid, "practice", {"on": True})     # the scorecard's feedback is written to the candidate
     av3d = {"names": voice.interviewer_names(), "kokoro": voice.kokoro_ready()}
-    settings = {**(lk.get("settings") or {}), **FORCED}
+    settings = {**DEFAULTS, **(lk.get("settings") or {}), **FORCED}
     return render_template("mock.html", sid=sid, av3d=av3d, bot=False, candidate=True, cand_settings=settings)
 
 

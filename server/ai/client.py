@@ -1,11 +1,15 @@
-"""The Gemini client and the one helper every feature uses: prompt + JSON schema -> parsed JSON."""
+"""The Gemini client and the one helper every feature uses: prompt + JSON schema -> parsed JSON (Groq first when
+GROQ_API_KEY is set, see groq.py)."""
 import json
+import contextlib
+import threading
 import time
 
 from google import genai
 from google.genai import types
 
 from .. import config
+from . import groq
 
 _clients = {}
 
@@ -33,6 +37,19 @@ def client(api_version=None):
 
 BUSY = (429, 500, 503, 504)          # overloaded, rate-limited or a passing server error: worth another try
 WAITS = [0, 1.5, 4, 8, 15]           # seconds before each attempt (about half a minute in all)
+HURRY_WAITS = [0, 1.5, 4]            # inside hurry(): someone is waiting live, so give up sooner (the caller has a plan B)
+_local = threading.local()
+
+
+@contextlib.contextmanager
+def hurry():
+    """Calls in this block (this thread) give up on a busy Gemini after a few seconds instead of half a minute: for a
+    candidate waiting on the interviewer's reply, whose answer is kept and graded later instead."""
+    old, _local.waits = getattr(_local, "waits", None), HURRY_WAITS
+    try:
+        yield
+    finally:
+        _local.waits = old
 
 
 def _timed_out(e):
@@ -58,7 +75,8 @@ def generate(contents, cfg, model=None, label="gemini"):
     the main and backup models (GEMINI_FALLBACK_MODEL, comma-separated for more than one)."""
     models = models_to_try(model)
     last = None
-    for i, wait in enumerate(WAITS):
+    waits = getattr(_local, "waits", None) or WAITS
+    for i, wait in enumerate(waits):
         m = models[i % len(models)]
         if wait:
             time.sleep(wait)
@@ -75,14 +93,68 @@ def generate(contents, cfg, model=None, label="gemini"):
                 raise
             last = e
             nxt = models[(i + 1) % len(models)]
-            if i + 1 < len(WAITS):
-                print(f"[{label}] {m}: {why}; trying {nxt} in {WAITS[i + 1]:g}s", flush=True)
+            if i + 1 < len(waits):
+                print(f"[{label}] {m}: {why}; trying {nxt} in {waits[i + 1]:g}s", flush=True)
     code = getattr(last, "code", "timeout")
-    raise GeminiBusy(f"Gemini is busy right now ({code}): tried {', '.join(models)} {len(WAITS)} times. "
+    raise GeminiBusy(f"Gemini is busy right now ({code}): tried {', '.join(models)} {len(waits)} times. "
                      "This usually passes in a minute or two; please try again.") from last
 
 
+def set_live(on):
+    """Marks this thread's work as live (someone waiting during an interview: see config.GROQ_USE)."""
+    _local.live = bool(on)
+
+
+@contextlib.contextmanager
+def live():
+    old = getattr(_local, "live", False)
+    _local.live = True
+    try:
+        yield
+    finally:
+        _local.live = old
+
+
+def groq_now():
+    """Is this call one for Groq? (a key, and live work unless GROQ_USE=all)"""
+    return groq.enabled() and (config.GROQ_USE == "all" or getattr(_local, "live", False))
+
+
+def _groq_parts(parts):
+    """Gemini parts -> (pictures, extra text) for Groq, or None if any part needs Gemini (audio, an uploaded file)."""
+    images, text = [], []
+    for p in parts or []:
+        if isinstance(p, str):
+            text.append(p)
+            continue
+        blob = getattr(p, "inline_data", None)
+        if not blob or not (blob.mime_type or "").startswith("image/"):
+            return None
+        images.append((blob.data, blob.mime_type))
+    return images, text
+
+
+def _groq_first(label, fn):
+    """Run fn on Groq; any failure -> None and one log line, so the caller falls back to Gemini."""
+    try:
+        return fn()
+    except groq.GroqSkip:                             # not sent (resting, too big, unavailable): said once already
+        return None
+    except Exception as e:                            # (GroqBusy, GroqError, or something unexpected)
+        print(f"[{label}] Groq didn't answer ({str(e)[:160]}); using Gemini", flush=True)
+        return None
+
+
 def call(prompt, schema, parts=None, model=None):
+    """prompt (+ pictures) + JSON schema -> parsed JSON. Groq first when it's set up (text and pictures; not audio,
+    which passes model=AUDIO_MODEL), Gemini otherwise or if Groq fails."""
+    if groq_now() and model is None:
+        split = _groq_parts(parts)
+        if split is not None:
+            images, extra = split
+            out = _groq_first("groq", lambda: groq.chat_json(SYSTEM, "\n\n".join([*extra, prompt]), schema, images))
+            if out is not None:
+                return out
     cfg = types.GenerateContentConfig(
         system_instruction=SYSTEM,
         response_mime_type="application/json",
@@ -94,7 +166,8 @@ def call(prompt, schema, parts=None, model=None):
 
 def context(s):
     """Shared interview context block from a session row."""
-    t = lambda x: (x or "")[:config.MAX_CTX_CHARS]
+    n = config.GROQ_CTX_CHARS if groq_now() else config.MAX_CTX_CHARS   # (Groq's free plan: small requests)
+    t = lambda x: (x or "")[:n]
     return (
         f"COMPANY: {s.get('company') or 'n/a'}\n"
         f"ABOUT THE COMPANY:\n{t(s.get('company_info')) or 'n/a'}\n\n"
@@ -107,24 +180,27 @@ def context(s):
         + (f"\nEARLIER INTERVIEWS / PRACTICE ROUNDS WITH THIS CANDIDATE (most recent first). Use them to avoid repeating questions "
            "already asked (re-testing a weak area is fine if asked differently), to follow up on their open questions, "
            "weak areas, claims not yet backed up and job requirements left uncovered, and to note progress. Judge THIS interview only on its own "
-           f"transcript.\n{s['history']}\n" if s.get("history") else "")
+           f"transcript.\n{t(s['history'])}\n" if s.get("history") else "")
     )
 
 
 def read_code(data: bytes, mime: str) -> str:
     """Screenshot of a video call (the candidate sharing an editor, or code pasted in the chat) -> that code."""
-    resp = generate(
-        cfg=None, label="read_code",
-        contents=[types.Part.from_bytes(data=data, mime_type=mime),
-                  "This is a screenshot of a video call. The candidate is sharing their screen with code on it, or has "
-                  "pasted code into the meeting chat. Transcribe that source code exactly, keeping indentation and line "
-                  "breaks. Ignore line numbers, menus, participant tiles and other text. Output only the code, no "
-                  "markdown fences or commentary. If there is no code, output nothing."],
-    )
-    text = (resp.text or "").strip()
+    text = None
+    if groq_now():
+        text = _groq_first("read_code", lambda: groq.chat_text(SYSTEM, READ_CODE, images=[(data, mime)]))
+    if text is None:
+        text = (generate(cfg=None, label="read_code",
+                         contents=[types.Part.from_bytes(data=data, mime_type=mime), READ_CODE]).text or "").strip()
     if text.startswith("```"):                       # strip fences if the model added them anyway
         text = text.split("\n", 1)[-1].rsplit("```", 1)[0].rstrip()
     return text
+
+
+READ_CODE = ("This is a screenshot of a video call. The candidate is sharing their screen with code on it, or has "
+            "pasted code into the meeting chat. Transcribe that source code exactly, keeping indentation and line "
+            "breaks. Ignore line numbers, menus, participant tiles and other text. Output only the code, no "
+            "markdown fences or commentary. If there is no code, output nothing.")
 
 
 def ocr(data: bytes, mime: str) -> str:

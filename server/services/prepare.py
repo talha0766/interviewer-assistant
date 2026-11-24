@@ -56,7 +56,9 @@ def start(sid, count):
 
     def run():
         try:
-            if batch(1, "the first question") and count > 1:
+            with ai.live():                           # the candidate is about to start: Groq, if set up
+                first = batch(1, "the first question")
+            if first and count > 1:
                 batch(count - 1, f"the other {count - 1} question{'s' if count > 2 else ''}")
         except Exception:
             traceback.print_exc()
