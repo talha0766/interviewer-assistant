@@ -67,6 +67,15 @@ flags. Each one shows up here as its own interview (marked 🔗 in the list) wit
 
 For candidates outside your network, use the tunnel address (`bash tunnel.sh`) as the links page's public address.
 
+A link's expiry date and number of candidates can be changed later (**Limits** on the link). Through the tunnel, five
+wrong admin passwords lock that visitor out for 15 minutes, and 30 within an hour lock all logins through the tunnel
+for an hour (the terminal says so). Signing in on this computer is never locked.
+
+**Backups:** once a day the database is copied to `backups/` (the newest 14 kept; `BACKUP_KEEP` and
+`BACKUP_EVERY_HOURS` in `.env`). To restore one: stop the app, copy it over `interviews.db`, delete
+`interviews.db-wal` and `interviews.db-shm` if they're there, and start the app. Answer recordings (`answer_audio/`)
+aren't in it; they're kept for the days set on the Links page.
+
 ## Using it
 1. **+ New** → company, role, company info, JD, then one or more resumes. Each resume becomes its own interview.
 2. **Generate** questions. Click **Ask now** on the question you're asking; follow-ups are generated for that question.
@@ -119,9 +128,10 @@ server/
   voice/                   kokoro.py + visemes.py (3D interviewers' voice and mouth shapes)
   services/                grading.py, notes.py, recording.py, report.py, mock.py, bot.py, roles.py, deferred.py,
                            answer_checks.py (integrity checks on one answer), voice_ahead.py,
+                           answer_audio.py (answer recordings), backup.py (daily database copies),
                            integrity.py (entry point) + integrity_store, _files, _link, _pictures, _timeline
   routes/                  Flask blueprints: pages, sessions, questions, transcript, analysis, mock (+ mock_answer.py),
-                           bot, voice, integrity, admin, candidate, roles, compare
+                           bot, voice, integrity, admin, candidate, roles, compare, recordings
 templates/                 index.html, overlay.html, mock.html, mock_controls.html, check.html
 static/
   style.css  mock.css  overlay.css

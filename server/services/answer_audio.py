@@ -39,6 +39,9 @@ def save(sid, qid, n, raw, ext):
     ext = (ext or ".webm").lower()
     if not raw or not keep_days() or not re.fullmatch(r"\.(webm|ogg|mp4|m4a|wav|mp3|flac)", ext):
         return ""
+    q = db.get_question(qid)       # the interview was deleted while this answer was being graded (it can take a
+    if not q or q.get("session_id") != int(sid):   # while when Gemini is busy): nothing to keep it for, and its
+        return ""                  # number may already belong to a new interview (question ids are never reused)
     name = f"{int(qid)}-{int(n)}{ext}"
     try:
         _dir(sid).mkdir(parents=True, exist_ok=True)

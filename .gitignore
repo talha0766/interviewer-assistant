@@ -12,6 +12,7 @@ debug/
 last_answer.*
 kept_answers/
 answer_audio/
+backups/
 uploads/
 
 # Kokoro voice + camera-check models (hundreds of MB): python setup_models.py downloads them

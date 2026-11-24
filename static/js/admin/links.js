@@ -25,8 +25,14 @@ function render(links) {
       <div class="row"><code>${esc(url)}</code>
         <button class="tiny copy" data-url="${esc(url)}">Copy link</button>
         <button class="tiny ghost toggle" data-on="${l.active ? 0 : 1}">${l.active ? "Turn off" : "Turn on"}</button>
+        <button class="tiny ghost limits">Limits</button>
         <button class="tiny ghost danger del">Delete</button>
         ${l.uses.length ? `<a class="btn ghost tiny" href="/compare?role=${encodeURIComponent(l.role_title || "")}&company=${encodeURIComponent(l.company || "")}">Compare candidates</a>` : ""}</div>
+      <div class="row limrow${editing === String(l.id) ? "" : " hidden"}">
+        <label>Expires after <input type="date" class="lexp" value="${esc(l.expires || "")}"></label>
+        <label>Number of candidates <input type="number" class="lmax" min="1" placeholder="no limit" value="${l.max_uses ?? ""}"></label>
+        <button class="tiny lsave">Save limits</button><button class="tiny ghost lcancel">Cancel</button>
+        <span class="hint">Leave empty for no limit. ${l.uses.length} already used it.</span></div>
       ${l.uses.length ? `<table><tr><th>Candidate</th><th>Email</th><th>Started</th><th>Status</th><th>Integrity</th><th></th></tr>
         ${l.uses.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email) || '<span class="hint">—</span>'}</td><td>${when(u.at)}</td>
           <td>${STATUS[u.status] || esc(u.status)}</td>
@@ -36,7 +42,9 @@ function render(links) {
   }).join("");
 }
 
+let editing = null;            // the link whose limits are being changed (the 30 s refresh leaves it alone)
 async function refresh() {
+  if (editing) return;
   try { render(await api("/api/links")); } catch (e) { toast("⚠ " + e.message, 8000); }
 }
 
@@ -84,6 +92,15 @@ $("#list").onclick = async (e) => {
       await api(`/api/links/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
                                       body: JSON.stringify({ active: e.target.dataset.on === "1" }) });
       refresh();
+    } else if (e.target.matches(".limits")) {
+      editing = editing === id ? null : id;
+      document.querySelectorAll(".limrow").forEach((r) => r.classList.toggle("hidden", r.closest(".lk").dataset.id !== editing));
+    } else if (e.target.matches(".lcancel")) {
+      editing = null; refresh();
+    } else if (e.target.matches(".lsave")) {
+      await api(`/api/links/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ expires: lk.querySelector(".lexp").value, max_uses: lk.querySelector(".lmax").value }) });
+      editing = null; toast("Limits saved."); refresh();
     } else if (e.target.matches(".del") && confirm("Delete this link? Interviews already taken with it stay.")) {
       await api(`/api/links/${id}`, { method: "DELETE" }); refresh();
     }

@@ -30,7 +30,14 @@ def _safe_next(url):
 def login():
     nxt = _safe_next(request.values.get("next", "/"))
     if request.method == "POST":
-        if access.sign_in(request.form.get("password", "")):
+        wait = access.login_wait()
+        if wait:                                   # too many wrong passwords: not even checked
+            mins = max(1, round(wait / 60))
+            return render_template("login.html", error=f"Too many wrong passwords. Try again in {mins} minute"
+                                   f"{'s' if mins != 1 else ''}.", next=nxt), 429
+        right = access.sign_in(request.form.get("password", ""))
+        access.note_login(right)
+        if right:
             return redirect(nxt)
         msg = ("The admin password isn't set: add ADMIN_PASSWORD=... to .env and restart the app."
                if not config.ADMIN_PASSWORD else "Wrong password.")
@@ -103,12 +110,28 @@ def create_link():
 
 @bp.patch("/api/links/<int:link_id>")
 def update_link(link_id):
-    """JSON {active: bool}: turn a link off or on (interviews already started carry on)."""
-    if not db.get_link(link_id):
+    """JSON {active: bool} turns a link off or on (interviews already started carry on). {expires: "YYYY-MM-DD" or
+    "" for none, max_uses: n or null for no limit} change its limits; a limit at or below the number of candidates
+    who already used it closes it to new ones."""
+    link = db.get_link(link_id)
+    if not link:
         return jsonify({"error": "no such link"}), 404
     b = body()
     if "active" in b:
         db.update_link(link_id, active=bool(b["active"]))
+    if "expires" in b or "max_uses" in b:
+        payload = {k: v for k, v in link.items() if k not in ("id", "token", "active", "created_at")}
+        if "expires" in b:
+            exp = str(b.get("expires") or "").strip()
+            if exp and not re.match(r"^\d{4}-\d{2}-\d{2}$", exp):
+                return jsonify({"error": "Expiry date: use YYYY-MM-DD."}), 400
+            payload["expires"] = exp
+        if "max_uses" in b:
+            mx = str(b.get("max_uses") if b.get("max_uses") is not None else "").strip()
+            if mx and not (mx.isdigit() and 0 < int(mx) <= 100000):
+                return jsonify({"error": "Number of candidates: a whole number from 1, or empty for no limit."}), 400
+            payload["max_uses"] = int(mx) if mx else None
+        db.update_link(link_id, payload=payload)
     return jsonify({"ok": True})
 
 

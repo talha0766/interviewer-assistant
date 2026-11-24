@@ -24,3 +24,6 @@ header .logout { margin-left: auto; }
 .links .tplsave { margin-top: 10px; gap: 8px; } .links .tplsave input { flex: 1; }
 .tp { border-top: 1px solid var(--line); padding: 8px 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .tp .title { font-weight: 600; } .tp .meta { color: var(--mute); font-size: 12.5px; flex: 1; }
+
+.lk .limrow { gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 6px; } .lk .limrow label { font-size: 12.5px; }
+.lk .limrow input { width: 150px; }

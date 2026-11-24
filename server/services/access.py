@@ -14,6 +14,7 @@ guard() runs before every request (server/__init__.py), filter_response() after 
 """
 import re
 import secrets
+import threading
 import time
 
 from flask import g, jsonify, redirect, request, session
@@ -38,6 +39,69 @@ def sign_in(password):
 
 def sign_out():
     session.clear()
+
+
+# Wrong passwords: the admin side is reachable through the tunnel, so guessing is slowed down. One visitor (by the
+# address Cloudflare reports) is locked out for LOCK_FOR after PER_VISITOR wrong passwords within LOCK_FOR; and since
+# that address can be faked, all logins through the tunnel are locked for an hour after ALL_TUNNEL wrong ones within
+# an hour. Logins on this computer itself are never locked (you can't lock yourself out); a locked visitor's guesses
+# aren't even checked. A right password clears that visitor's count.
+PER_VISITOR, LOCK_FOR = 5, 15 * 60
+ALL_TUNNEL, ALL_WINDOW = 30, 3600
+_fails: dict[str, list[float]] = {}
+_tunnel_fails: list[float] = []
+_fails_lock = threading.Lock()
+
+
+def _visitor():
+    """-> (who, through the tunnel / another device). This computer = ("local", False)."""
+    from .bot import came_through_tunnel
+    if came_through_tunnel(request):
+        ip = request.headers.get("Cf-Connecting-Ip") or (request.headers.get("X-Forwarded-For") or "").split(",")[0]
+        return "tunnel:" + (ip.strip() or "?"), True
+    if request.remote_addr in ("127.0.0.1", "::1"):
+        return "local", False
+    return "lan:" + (request.remote_addr or "?"), True
+
+
+def login_wait():
+    """Seconds this visitor must wait before trying the password again (0 = may try now)."""
+    who, remote = _visitor()
+    if not remote:
+        return 0
+    now = time.time()
+    with _fails_lock:
+        mine = [t for t in _fails.get(who, []) if now - t < LOCK_FOR]
+        _fails[who] = mine
+        _tunnel_fails[:] = [t for t in _tunnel_fails if now - t < ALL_WINDOW]
+        waits = [0]
+        if len(mine) >= PER_VISITOR:
+            waits.append(mine[-PER_VISITOR] + LOCK_FOR - now)
+        if who.startswith("tunnel:") and len(_tunnel_fails) >= ALL_TUNNEL:
+            waits.append(_tunnel_fails[-ALL_TUNNEL] + ALL_WINDOW - now)
+        return max(0, int(max(waits)) + 1) if max(waits) > 0 else 0
+
+
+def note_login(ok):
+    who, remote = _visitor()
+    if not remote:
+        return
+    now = time.time()
+    with _fails_lock:
+        if ok:
+            _fails.pop(who, None)
+            return
+        _fails.setdefault(who, []).append(now)
+        n = len(_fails[who])
+        if who.startswith("tunnel:"):
+            _tunnel_fails.append(now)
+        for k in [k for k, v in _fails.items() if not v or now - v[-1] > ALL_WINDOW]:   # forget old visitors
+            _fails.pop(k, None)
+    if n >= PER_VISITOR:
+        print(f"[login] {n} wrong admin passwords from {who}: locked out for {LOCK_FOR // 60} min", flush=True)
+    if who.startswith("tunnel:") and len(_tunnel_fails) >= ALL_TUNNEL:
+        print(f"[login] {len(_tunnel_fails)} wrong admin passwords through the tunnel in the last hour: "
+              "logins through the tunnel are locked for an hour (this computer can still sign in)", flush=True)
 
 
 # ---------------------------------------------------------------- candidates
