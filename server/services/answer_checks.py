@@ -145,7 +145,7 @@ def listen_later(sid, s, q, audio, said, latency, duration, pct, entry):
             return
         old = pct or {}
         new = {k: max(0, min(100, int(r.get(k) or 0))) for k in ("other_voice", "typing", "reading")}
-        new["reading"] = max(new["reading"], old.get("reading", 0))
+        # (read out: the listen decides; the text-only guess before it was capped, see ai/hear.py)
         qn = question_tag(q)
         integrity.say(sid, "audio, listened: " + ", ".join(f"{AUDIO_NAMES[k]} {new[k]}%" for k in new)
                       + (f" · {qn}" if qn else "") + (f" · {r.get('note')}" if r.get("note") else ""))

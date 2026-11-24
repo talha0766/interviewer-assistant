@@ -61,7 +61,8 @@ def evaluate(sid):
         # + earlier interviews with this candidate; the earlier rounds of this one only when scoring a new round
         # (re-scoring the whole interview covers them all: it isn't compared with its own earlier scorecard)
         s = history.session(sid, with_rounds=bool(is_round))
-        notes.update(sid, force=True)  # make sure notes include the tail of the interview
+        with ai.hurry():               # make sure notes include the tail of the interview (not worth a long wait)
+            notes.update(sid, force=True)
         sk_before = db.get_artifact(sid, "skills")   # the skills report is refreshed by the scorecard call itself
         practice = bool((db.get_artifact(sid, "practice") or {}).get("on"))  # set by the mock-interview page
         if is_round:
@@ -69,8 +70,9 @@ def evaluate(sid):
         scored = (rounds.transcript(sid) if is_round else None) or db.transcript_text(sid, ids=True)
         ev = evidence.for_scorecard(sid, rounds.current_start(sid) if is_round else None)   # grades, coverage, integrity
         rub = roles.rubric(sid)                                   # the role template's competencies, if any
-        card = ai.evaluate(s, scored, db.get_artifact(sid, "notes"), sk_before, practice=practice, with_skills=True,
-                           **({"evidence": ev} if ev else {}), **({"rubric": roles.scorecard_block(rub)} if rub else {}))
+        card = ai.groq_backup(lambda: ai.evaluate(                # (Gemini busy: Groq, if it fits)
+            s, scored, db.get_artifact(sid, "notes"), sk_before, practice=practice, with_skills=True,
+            **({"evidence": ev} if ev else {}), **({"rubric": roles.scorecard_block(rub)} if rub else {})), "scorecard")
         if rub:                                                   # in the rubric's order (Gemini sometimes reorders)
             order = {r["name"].lower(): i for i, r in enumerate(rub)}
             card["competencies"] = sorted(card.get("competencies") or [], key=lambda c: order.get(c.get("name", "").lower(), 99))

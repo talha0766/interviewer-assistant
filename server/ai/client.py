@@ -115,6 +115,19 @@ def live():
         _local.live = old
 
 
+def groq_backup(fn, label="gemini"):
+    """fn() on Gemini (background work); if Gemini is busy and Groq is set up, fn() once more with Groq first (smaller
+    context, see context()) and a short Gemini wait after it. Still busy -> GeminiBusy, as before."""
+    try:
+        return fn()
+    except GeminiBusy:
+        if not groq.enabled() or getattr(_local, "live", False):
+            raise
+        print(f"[{label}] Gemini is busy: trying Groq", flush=True)
+        with live(), hurry():
+            return fn()
+
+
 def groq_now():
     """Is this call one for Groq? (a key, and live work unless GROQ_USE=all)"""
     return groq.enabled() and (config.GROQ_USE == "all" or getattr(_local, "live", False))

@@ -3,7 +3,7 @@ each answer's grade (and how AI-written it seemed), job-requirement coverage, th
 delivery numbers. No Gemini call of its own (coverage is refreshed if it is behind the transcript)."""
 import traceback
 
-from .. import db
+from .. import ai, db
 from . import claims, coverage, delivery, integrity
 
 MAX_INTEGRITY_CHARS = 3500
@@ -39,7 +39,11 @@ def _answers(sid, since):
 
 def _coverage(sid):
     try:
-        items = (coverage.current(sid) or {}).get("items") or []
+        with ai.hurry():                     # (the scorecard is waiting: the last saved coverage will do)
+            items = (coverage.current(sid) or {}).get("items") or []
+    except ai.GeminiBusy as e:
+        print(f"[coverage {sid}] not updated for the scorecard: {str(e).split(':')[0]}; using the last one", flush=True)
+        items = (db.get_artifact(sid, "coverage") or {}).get("items") or []
     except Exception:
         traceback.print_exc()
         items = (db.get_artifact(sid, "coverage") or {}).get("items") or []

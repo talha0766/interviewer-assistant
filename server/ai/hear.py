@@ -112,6 +112,7 @@ def _steps(session, q, earlier, typed, thread, grade, clip):
 
 
 # ---------------------------------------------------------------- the fast way: Whisper + Groq, listening afterwards
+TEXT_READING_CAP = 35      # (below the flag and check-question thresholds)
 TEXT_INTEGRITY = {"type": "object", "properties": {k: HEARD_INTEGRITY["properties"][k] for k in ("reading", "ai_like", "note")},
                   "required": ["reading", "ai_like", "note"]}
 HEARD_TEXT = {"type": "object",
@@ -145,8 +146,12 @@ def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=N
     gaps = [round(b["start_sec"] - a.get("end_sec", a["start_sec"]), 1) for a, b in zip(segs, segs[1:])]
     prompt = (
         "STEP 1, THE CANDIDATE'S SPOKEN REPLY, transcribed by speech recognition (numbered segments with seconds from "
-        "the start of the clip; fillers in braces; it may misspell names and terms, so read it charitably):\n" + clip
+        "the start of the clip; fillers in braces):\n" + clip
         + (f"\nPauses between segments: {', '.join(f'{g:g} s' for g in gaps)}." if gaps else "")
+        + "\nSpeech recognition mishears names and technical terms (\"flash\" for Flask, \"LMM\" for LLM, \"Pynecone\" "
+          "for Pinecone): read each as what the candidate most likely said, given the question, the resume and the job. "
+          "Never quote, ask about or mark them down for a likely mis-hearing: not in the reply, the follow-up or the "
+          "check question; those must be about the substance of what they said."
         + _steps(session, q, earlier, typed, thread, grade, "(the transcribed reply above")
         + "\n\n" + TEXT_INTEGRITY_STEP
         .replace("{latency}", f" (They started answering {latency:.0f} s after the question.)" if latency is not None else "")
@@ -155,7 +160,12 @@ def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=N
     )
     out = groq.chat_json(SYSTEM, prompt, HEARD_TEXT, label="hear")
     out["segments"] = segs
-    out["integrity"] = {"other_voice": 0, "typing": 0, **out.get("integrity", {})}
+    integ = out.get("integrity", {})
+    guess = integ.get("reading", 0) or 0                 # from text alone: a weak guess (it can't hear the pace or the
+    integ["reading"] = min(guess, TEXT_READING_CAP)      # pauses), so it can't flag or ask a check question on its own;
+    if guess > TEXT_READING_CAP:                         # Gemini's listen (listen_integrity) decides
+        integ["note"] = "; ".join(filter(None, [integ.get("note"), f"text suggests read out ({guess}%), to be confirmed by listening"]))
+    out["integrity"] = {"other_voice": 0, "typing": 0, **integ}
     out["later"] = True
     return out
 

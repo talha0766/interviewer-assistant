@@ -1,5 +1,6 @@
 """Audio: convert/split with ffmpeg, then transcribe with speaker labels."""
 import os
+import re
 import subprocess
 import tempfile
 
@@ -75,14 +76,45 @@ def to_wav(data: bytes, suffix=".flac") -> bytes:
             return f.read()
 
 
+_NOT_TERMS = {"the", "and", "for", "with", "experience", "education", "skills", "summary", "projects", "project", "work",
+              "university", "bachelor", "master", "degree", "present", "responsibilities", "requirements", "about", "role",
+              "team", "company", "we", "you", "our", "your", "this", "that", "will", "must", "nice", "have", "years",
+              "january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+              "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
+
+
+def tech_terms(session, limit=30):
+    """Names of tools and technologies in the resume and JD (Flask, FastAPI, PostgreSQL, LLM, Pinecone...), most
+    mentioned first: Whisper is told them so it spells them right ("Flask", not "flash")."""
+    text = " ".join(str(session.get(k) or "") for k in ("job_description", "resume_text", "extra_docs"))
+    counts = {}
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9+#.\-]*[A-Za-z0-9+#]", text):
+        w = m.group().rstrip(".")
+        if len(w) < 2 or w.lower() in _NOT_TERMS or not (any(c.isupper() for c in w) or re.search(r"[0-9+#]", w)):
+            continue
+        before = text[max(0, m.start() - 3):m.start()]
+        if w[0].isupper() and w[1:].islower() and (not before.strip() or re.search(r"[.!?•\-*\n]\s*$", before)):
+            continue                                   # (a capital only because it starts a sentence or a bullet)
+        if w.isupper() and len(w) > 6:               # (a heading in capitals, not an acronym)
+            continue
+        counts[w] = counts.get(w, 0) + 1
+    out, seen = [], set()
+    for w, _ in sorted(counts.items(), key=lambda kv: -kv[1]):
+        if w.lower() not in seen:
+            seen.add(w.lower())
+            out.append(w)
+    return out[:limit]
+
+
 def whisper(session, audio: bytes, mime: str, speaker: str, recent_transcript="", keep_fillers=False):
     """One speaker's audio -> segments like Gemini's ({speaker, start_sec, text}), through Groq's Whisper. Its prompt
     carries the names and technical terms (spelling) and the last thing said (context)."""
     ext = EXT.get((mime or "").split(";")[0])
     if not ext:                                      # FLAC and anything else: Groq's list doesn't include it
         audio, ext = to_wav(audio, "." + ((mime or "x/flac").split("/")[-1].split(";")[0] or "flac")), "wav"
-    terms = " ".join(filter(None, [session.get("candidate_name"), session.get("role_title"), session.get("company")]))
-    hint = (terms + ". " + " ".join((recent_transcript or "").split()[-40:])).strip()
+    names = ", ".join(filter(None, [session.get("candidate_name"), session.get("role_title"), session.get("company")]))
+    hint = ". ".join(filter(None, [names, ", ".join(tech_terms(session)),
+                                   " ".join((recent_transcript or "").split()[-25:])]))
     segs = groq.transcribe(audio, "clip." + ext, hint, keep_fillers)
     return [{"speaker": speaker, "start_sec": s["start"], "end_sec": s["end"], "text": s["text"]} for s in segs]
 
