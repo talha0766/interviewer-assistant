@@ -66,5 +66,6 @@ def results(sid):
     s = need_session(sid)
     c = access.candidate(sid) or abort(404)
     card = db.get_artifact(sid, "scorecard")
+    waiting = not card and bool(db.get_artifact(sid, "scorecard_waiting"))   # answers kept while Gemini was busy
     return render_template("candidate_results.html", s=s, name=c.get("name", ""),
-                           card=access.candidate_card(card) if card else None)
+                           card=access.candidate_card(card) if card else None, waiting=waiting)

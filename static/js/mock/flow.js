@@ -368,13 +368,31 @@ async function wrapUpInner() {
                   "Okay, let's wrap up there. Thanks for your time. I'll put your feedback together now."]));
   av.setState("thinking"); setStatus("Writing your scorecard…"); caption("");
   try {
-    const card = await api(`/api/sessions/${SID}/evaluate`, { json: { round: true } });   // scores this round
+    const card = await scorecardWhenReady();             // scores this round
     if (CANDIDATE) { integrityEnd(); location.href = `/interview/${SID}/results`; return; }   // their results page
     await load().catch(() => {});                       // latest coverage + overall delivery for the scorecard
     renderFinal(card); setStatus("Done. Your scorecard is at the top of the feedback.");
   }
   catch (e) { toast("⚠ scorecard: " + e.message, 9000); setStatus("Couldn't write the scorecard. Use Evaluate in the workspace."); }
   reset();
+}
+
+// The round's scorecard. If answers kept while Gemini was busy are still being graded, the server says so (202
+// {waiting}) instead of hanging: show "finishing up" and ask again. After KEPT_MAX it scores what's there anyway
+// (the server gives up on a kept answer after 20 min). The server also makes the scorecard by itself once the kept
+// answers are done, so a candidate who closes the page still gets their results.
+const KEPT_MAX = 22 * 60 * 1000;
+async function scorecardWhenReady() {
+  const t0 = Date.now();
+  for (;;) {
+    const anyway = Date.now() - t0 > KEPT_MAX;
+    const r = await api(`/api/sessions/${SID}/evaluate`, { json: { round: true, ...(anyway ? { anyway: true } : {}) } });
+    if (!r.waiting) return r;
+    const n = r.waiting;
+    setStatus(`Finishing up: ${n} answer${n > 1 ? "s are" : " is"} still being graded (Gemini was busy). This can take a few minutes…`);
+    if (CANDIDATE) caption("Almost done. I'm still going through your last answers. Please keep this page open.");
+    await new Promise((res) => setTimeout(res, (r.retry_in || 15) * 1000));
+  }
 }
 
 // Back to the ready state after a run (or on an error).

@@ -1,4 +1,5 @@
 """After (or during) the interview: notes, skills, scorecard, coding round, screen code review, report."""
+import threading
 import time
 
 from flask import Blueprint, Response, jsonify, request
@@ -28,18 +29,39 @@ def skills(sid):
         return err(e)
 
 
+WAIT_FOR_KEPT = 20        # s the scorecard waits for answers kept while Gemini was busy, before saying "not yet"
+_eval_locks: dict[int, threading.Lock] = {}
+_eval_locks_guard = threading.Lock()
+
+
 @bp.post("/sessions/<int:sid>/evaluate")
 def evaluate(sid):
+    """The scorecard. If answers kept while Gemini was busy are still being graded (services/deferred.py), it waits
+    WAIT_FOR_KEPT s at most, then answers 202 {waiting: n, retry_in} without a scorecard: the page shows "finishing
+    up" and asks again, and deferred.py makes the scorecard itself once they're done (so it's ready even if the
+    page was closed). {"anyway": true} skips the wait. Only one scorecard per interview is made at a time; a second
+    request meanwhile gets that one."""
     need_session(sid)
-    if deferred.pending(sid):      # answers kept while Gemini was busy: grade them first, so none are left out
+    b = request.get_json(silent=True) or {}
+    if deferred.pending(sid) and not b.get("anyway"):
         print(f"[mock {sid}] waiting for {deferred.pending(sid)} kept answer(s) before the scorecard", flush=True)
-        deferred.wait(sid, timeout=600)
-    s = history.session(sid)   # + earlier interviews with this candidate
+        if not deferred.wait(sid, WAIT_FOR_KEPT):
+            db.set_artifact(sid, "scorecard_waiting", {"round": bool(b.get("round")), "at": time.time()})
+            return jsonify({"waiting": deferred.pending(sid), "retry_in": 15}), 202
+    with _eval_locks_guard:
+        lock = _eval_locks.setdefault(sid, threading.Lock())
+    if not lock.acquire(blocking=False):      # being made right now (e.g. by deferred.py): wait for it, return it
+        lock.acquire()
+        card = db.get_artifact(sid, "scorecard")
+        if card and time.time() - card.get("at", 0) < 120:
+            lock.release()
+            return jsonify(card)
     try:
+        s = history.session(sid)   # + earlier interviews with this candidate
         notes.update(sid, force=True)  # make sure notes include the tail of the interview
         sk_before = db.get_artifact(sid, "skills")   # the skills report is refreshed by the scorecard call itself
         practice = bool((db.get_artifact(sid, "practice") or {}).get("on"))  # set by the mock-interview page
-        is_round = bool((request.json or {}).get("round")) and rounds.current_start(sid)   # end of a mock round
+        is_round = bool(b.get("round")) and rounds.current_start(sid)   # end of a mock round
         if is_round:
             coverage.refresh_soon(sid)   # mocks skip it per answer (unless coverage-driven): once now, alongside the scorecard
         scored = (rounds.transcript(sid) if is_round else None) or db.transcript_text(sid, ids=True)
@@ -56,11 +78,14 @@ def evaluate(sid):
               + f" -> {card.get('overall_score')}/100, {card.get('recommendation')}, confidence {card.get('confidence')}",
               flush=True)
         db.set_artifact(sid, "scorecard", card)
+        db.delete_artifact(sid, "scorecard_waiting")
         if is_round:
             rounds.finish(sid, card)
         return jsonify(card)
     except Exception as e:
         return err(e)
+    finally:
+        lock.release()
 
 
 @bp.post("/sessions/<int:sid>/coding")

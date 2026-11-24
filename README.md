@@ -13,12 +13,43 @@ A web app the interviewer runs during the interview. It covers:
 | 7–8 | Scorecard: overall score, hire recommendation, competencies with evidence, technical level, strengths, weaknesses, feedback for the candidate and for the hiring team. Download it as a Markdown report. | `server/ai/assessment.py`, `server/services/report.py` |
 | 9 | Coding round: LeetCode (search by topic), Codewars (official API), Techie Delight (each page checked). Gemini picks the topics; problems that can't be found are dropped. | `server/coding_sources.py` |
 
-## Run
+## Setup
+You need **Python 3.10 or newer**, **ffmpeg**, **Chrome** and a **Gemini API key** (free at
+https://aistudio.google.com/apikey). On a Mac with Homebrew: `brew install python ffmpeg`.
+
 ```bash
-pip install -r requirements.txt        # also needs ffmpeg on PATH (brew install ffmpeg)
-cp .env.example .env                   # add GEMINI_API_KEY and ADMIN_PASSWORD
-python app.py                          # http://localhost:5050  (use Chrome)
+# 1. get the code
+git clone https://github.com/talha0766/interviewer-assistant.git
+cd interviewer-assistant
+
+# 2. a virtual environment, so the packages don't mix with the rest of your computer
+python3 -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate  (run this in every new terminal)
+pip install -r requirements.txt
+
+# 3. your settings: open .env and fill in GEMINI_API_KEY and ADMIN_PASSWORD
+cp .env.example .env
+
+# 4. optional but recommended: the 3D interviewers' voice (about 350 MB) and the camera-check files (about 30 MB)
+python setup_models.py               # --small for a 140 MB voice model instead
+
+# 5. start it
+python app.py                        # then open http://localhost:5050 in Chrome and sign in with ADMIN_PASSWORD
 ```
+
+What the terminal should say when it starts:
+- `[config] Gemini API key loaded` — if it says the key is missing, check `.env`.
+- `[kokoro] voice ready, exact lip sync` — if it says `no model`, run step 4 (the app still works, with a Gemini voice).
+
+Good to know:
+- **`.env` and `.secret_key` are private.** Never commit or send them. `interviews.db` holds candidates' resumes and
+  transcripts, and `debug/` holds camera pictures: keep those private too. `.gitignore` already leaves all of them out.
+- **After changing a file, restart** `python app.py` (Ctrl+C, then run it again). `DEBUG=1` in `.env` restarts by
+  itself and shows Flask's debugger, but only use that while working on the code, never while candidates use links.
+- **Candidates outside your network** need a public address: run `bash tunnel.sh` (needs `cloudflared`,
+  `brew install cloudflared`) and put the address it prints in the links page's public address.
+- **Back up** `interviews.db` now and then (copy it while the app is stopped). It's the only copy of your interviews.
+- Every setting is listed, with its default, in `.env.example`.
 
 ## Admin side and interview links
 Everything on this page (the workspace, question generator, notes, coverage, Integrity tab, reports, mock interview
@@ -56,7 +87,7 @@ Settings → **Interviewer** offers four 3D people (TalkingHead, from the avatar
 (for Bluetooth headphones) are in Settings too.
 - **Voice:** Kokoro runs on this server (`server/voice/kokoro.py`) and also works out the timed mouth shapes
   (`server/voice/visemes.py`, copied from avatar-3d). It needs `pip install kokoro-onnx numpy` and the model files:
-  drag avatar-3d's `models` folder into this project, or set `KOKORO_MODELS_DIR` in `.env` to where it is.
+  `python setup_models.py` downloads them, or set `KOKORO_MODELS_DIR` in `.env` to a folder that has them.
   Without them the 3D interviewers use a Gemini voice with rougher lip sync from the text.
 - Names and voices: `NAME_AVATARSDK=…`, `VOICE_AVATARSDK=am_michael` etc. in `.env` (same as avatar-3d).
 - Licences (`static/avatar3d/avatars/LICENSES.txt`): only `mpfb.glb` is free for commercial use.
@@ -65,8 +96,9 @@ Settings → **Interviewer** offers four 3D people (TalkingHead, from the avatar
 Kokoro models from kokoro-onnx's **model-files-v1.1** release report when each sound is spoken, so the mouth moves
 exactly with the voice (the same idea as HeadTTS). Older models don't, and the timing is estimated from the audio.
 1. `pip install -U "kokoro-onnx>=0.6.1"` (in the .venv)
-2. Download `kokoro-v1.0.onnx` (326 MB) from https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1
-   into the `models` folder, next to `voices-v1.0.bin`. It is picked automatically and runs faster than the int8 file.
+2. `python setup_models.py` downloads `kokoro-v1.0.onnx` (326 MB) and `voices-v1.0.bin` from
+   https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1 into the `models` folder. It is picked
+   automatically and runs faster than the int8 file (`--small` gets the int8 one, 114 MB).
 3. Restart. The terminal says `voice ready, exact lip sync`.
 The Lip sync slider in the mock's Settings still shifts the timing if your speakers add a delay.
 
@@ -75,6 +107,7 @@ The Lip sync slider in the mock's Settings still shifts the timing if your speak
 
 ```
 app.py                     starts the server (create_app from server/)
+setup_models.py            downloads the Kokoro voice and camera-check model files (not kept in git)
 overlay.py                 the pinned see-through overlay window (pywebview)
 server/
   config.py                every setting, read from .env

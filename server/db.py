@@ -49,6 +49,12 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 token TEXT UNIQUE, payload TEXT, active INTEGER DEFAULT 1, created_at REAL
             );
+            -- candidate answers that arrived while Gemini was busy (services/deferred.py): graded later, kept here so
+            -- a restart doesn't lose them; the recording is a file in kept_answers/
+            CREATE TABLE IF NOT EXISTS kept (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER, form TEXT, audio_path TEXT, filename TEXT, created_at REAL
+            );
             CREATE INDEX IF NOT EXISTS questions_by_session ON questions (session_id);
             CREATE INDEX IF NOT EXISTS segments_by_session ON segments (session_id);
             CREATE INDEX IF NOT EXISTS documents_by_session ON documents (session_id);
@@ -67,7 +73,7 @@ def create_session(**fields):
         sid = 1
         while sid in used:
             sid += 1
-        for table in ("documents", "questions", "segments", "artifacts"):  # leftovers from before delete_session cleaned up
+        for table in ("documents", "questions", "segments", "artifacts", "kept"):  # leftovers of a deleted interview
             c.execute(f"DELETE FROM {table} WHERE session_id=?", (sid,))
         c.execute(
             "INSERT INTO sessions (id, candidate_name, role_title, company, company_info, job_description, resume_text, created_at)"
@@ -140,7 +146,7 @@ def delete_document(doc_id):
 def delete_session(sid):
     """Removes the interview and everything recorded for it (documents, questions, transcript, notes, scores)."""
     with _lock, _conn() as c:
-        for table in ("documents", "questions", "segments", "artifacts"):
+        for table in ("documents", "questions", "segments", "artifacts", "kept"):
             c.execute(f"DELETE FROM {table} WHERE session_id=?", (sid,))
         c.execute("DELETE FROM sessions WHERE id=?", (sid,))
 
@@ -295,6 +301,38 @@ def seg_line(s, ids=True):
 def _mmss(t):
     t = int(t or 0)
     return f"{t // 60:02d}:{t % 60:02d}"
+
+
+# ---------- kept answers (services/deferred.py) ----------
+def add_kept(sid, form, audio_path, filename):
+    with _lock, _conn() as c:
+        return c.execute("INSERT INTO kept (session_id, form, audio_path, filename, created_at) VALUES (?,?,?,?,?)",
+                         (sid, json.dumps(form), audio_path, filename, time.time())).lastrowid
+
+
+def get_kept(kid=None, sid=None):
+    """One kept answer (kid) -> dict or None; else a list of them (all, or one interview's)."""
+    with _conn() as c:
+        if kid is not None:
+            r = c.execute("SELECT * FROM kept WHERE id=?", (kid,)).fetchone()
+            return {**dict(r), "form": json.loads(r["form"])} if r else None
+        q, a = ("SELECT * FROM kept WHERE session_id=? ORDER BY id", (sid,)) if sid else ("SELECT * FROM kept ORDER BY id", ())
+        return [{**dict(r), "form": json.loads(r["form"])} for r in c.execute(q, a)]
+
+
+def count_kept(sid):
+    with _conn() as c:
+        return c.execute("SELECT COUNT(*) FROM kept WHERE session_id=?", (sid,)).fetchone()[0]
+
+
+def delete_kept(kid):
+    with _lock, _conn() as c:
+        c.execute("DELETE FROM kept WHERE id=?", (kid,))
+
+
+def delete_artifact(sid, kind):
+    with _lock, _conn() as c:
+        c.execute("DELETE FROM artifacts WHERE session_id=? AND kind=?", (sid, kind))
 
 
 # ---------- artifacts (notes, skills, scorecard, notes_cursor) ----------

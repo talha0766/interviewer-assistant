@@ -58,7 +58,12 @@ export function wireQuestions() {
   $("#clearF").onclick = () => clearQuestions("followup", "follow-ups");
   $("#refreshN").onclick = action("notes");
   $("#genS").onclick = action("skills");
-  $("#genE").onclick = action("evaluate");
+  $("#genE").onclick = (e) => busy(e.target, async () => {         // the scorecard (may have to wait, see below)
+    const r = await api(`/api/sessions/${state.sid}/evaluate`, { json: {} });
+    if (r.waiting) toast(`${r.waiting} answer${r.waiting > 1 ? "s" : ""} kept while Gemini was busy ${r.waiting > 1 ? "are" : "is"} still being graded. `
+                         + "The scorecard will be made automatically once they're done.", 9000);
+    await refresh();
+  });
   $("#genC").onclick = action("coding");
   $("#genV").onclick = action("coverage");
   $("#refreshI").onclick = () => renderIntegrity($("#integrity"), state.sid);

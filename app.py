@@ -6,6 +6,7 @@ import os
 import threading
 
 from server import config, create_app, voice
+from server.services import deferred
 
 app = create_app()
 
@@ -36,6 +37,8 @@ if __name__ == "__main__":
     serving = not DEBUG or os.environ.get("WERKZEUG_RUN_MAIN") == "true"   # with auto-reload: its serving process only
     if voice.kokoro and serving:
         threading.Thread(target=voice.kokoro.warm_up, daemon=True).start()
+    if serving:
+        deferred.resume(app)      # answers kept while Gemini was busy that the last run didn't get to grade
     if DEBUG:
         print("[config] DEBUG=1: debugger and auto-reload are on. Don't send candidates links while it is.", flush=True)
     app.run(host=HOST, port=config.PORT, debug=DEBUG, threaded=True)

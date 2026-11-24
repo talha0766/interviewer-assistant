@@ -10,7 +10,11 @@
 <main class="cand card">
   <h1>Your interview results</h1>
   <p class="muted">{{ s.role_title }}{% if s.company %} · {{ s.company }}{% endif %}{% if name %} · {{ name }}{% endif %}</p>
-  {% if not card %}
+  {% if not card and waiting %}
+    <p>Your feedback is still being prepared: a few of your answers are still being graded. This page checks again
+      every 20 seconds, so you can leave it open.</p>
+    <script>setTimeout(() => location.reload(), 20000);</script>
+  {% elif not card %}
     <p>Your results aren't ready yet{% if s %}, or the interview ended before any answer could be scored{% endif %}.
       If you just finished, wait a moment and refresh this page.</p>
   {% else %}

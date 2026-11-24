@@ -217,6 +217,8 @@ def filter_response(resp):
         data = _slim_session(data)
     elif ep == "questions.generate":
         data = {"ok": True, "count": len(data or [])}
+    elif ep == "analysis.evaluate" and "waiting" in (data or {}):
+        pass                               # not made yet: answers kept while Gemini was busy are still being graded
     elif ep == "analysis.evaluate":
         set_status(sid, "finished")
         data = candidate_card(data)

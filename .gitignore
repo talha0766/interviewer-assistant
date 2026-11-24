@@ -10,9 +10,10 @@ interviews.db-*
 *.db
 debug/
 last_answer.*
+kept_answers/
 uploads/
 
-# Kokoro voice models (hundreds of MB; download them separately, see README)
+# Kokoro voice + camera-check models (hundreds of MB): python setup_models.py downloads them
 models/
 
 # Python / editor clutter
