@@ -67,6 +67,8 @@ How do you decide when to add a cache?"></textarea></label>
       </div>
       <label class="inline"><input type="checkbox" name="sCover" value="1" checked> Follow the job requirements (ask about untested ones)</label>
       <label class="inline"><input type="checkbox" name="sCaptions" value="1" checked> Show captions</label>
+      <label class="inline"><input type="checkbox" name="sWarmup" value="1" checked> Start with a warm-up question
+        <span class="hint">(not scored: lets them get used to it and checks their microphone)</span></label>
       <label class="inline"><input type="checkbox" name="sCoding" value="1"> End with a coding problem
         <select name="sCodingLevel"><option value="easy">easy</option><option value="medium" selected>medium</option><option value="hard">hard</option></select></label>
       <h3>Integrity</h3>
@@ -88,6 +90,15 @@ How do you decide when to add a cache?"></textarea></label>
   </section>
 
   <section class="side">
+  <section class="card">
+    <h2>Answer recordings</h2>
+    <label class="inline">Keep candidates' answer recordings for
+      <select id="keepDays"><option value="0">don't keep them</option><option value="1">1 day</option>
+        <option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option>
+        <option value="365">1 year</option></select></label>
+    <p class="hint"><span id="keepUse"></span> Played back under each question in the workspace. Older ones are deleted
+      within the hour; deleting an interview deletes its recordings at once.</p>
+  </section>
   <section class="card">
     <h2>Role templates</h2>
     <div id="tplList"><p class="empty">No templates yet. Fill in the form and press "Save as role template".</p></div>

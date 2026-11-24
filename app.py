@@ -6,7 +6,7 @@ import os
 import threading
 
 from server import config, create_app, voice
-from server.services import deferred
+from server.services import answer_audio, deferred
 
 app = create_app()
 
@@ -39,6 +39,7 @@ if __name__ == "__main__":
         threading.Thread(target=voice.kokoro.warm_up, daemon=True).start()
     if serving:
         deferred.resume(app)      # answers kept while Gemini was busy that the last run didn't get to grade
+        answer_audio.start_sweeping()   # answer recordings past the keep time (Links page) are deleted
     if DEBUG:
         print("[config] DEBUG=1: debugger and auto-reload are on. Don't send candidates links while it is.", flush=True)
     app.run(host=HOST, port=config.PORT, debug=DEBUG, threaded=True)

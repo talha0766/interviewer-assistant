@@ -13,10 +13,11 @@
     candidate   a candidate's link -> details + resume -> interview -> their results
     roles       role templates: a job's setup, rubric and fixed questions, reused
     compare     hiring decisions, and candidates for a role side by side
+    recordings  answer recordings: play back, how long they're kept
 """
-from . import admin, analysis, bot, candidate, compare, integrity, mock, pages, questions, roles, sessions, transcript, voice
+from . import admin, analysis, bot, candidate, compare, integrity, mock, pages, questions, recordings, roles, sessions, transcript, voice
 
-BLUEPRINTS = [pages.bp, sessions.bp, questions.bp, transcript.bp, analysis.bp, mock.bp, bot.bp, voice.bp, integrity.bp, admin.bp, candidate.bp, roles.bp, compare.bp]
+BLUEPRINTS = [pages.bp, sessions.bp, questions.bp, transcript.bp, analysis.bp, mock.bp, bot.bp, voice.bp, integrity.bp, admin.bp, candidate.bp, roles.bp, compare.bp, recordings.bp]
 
 
 def register(app):

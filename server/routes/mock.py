@@ -51,6 +51,21 @@ def said(sid):
     return ("", 204)
 
 
+@bp.post("/<int:sid>/warmup")
+def warmup(sid):
+    """JSON {spoke, typed, seconds, tries}: how the unscored warm-up question went (the page only says whether the
+    microphone picked up speech; nothing is recorded, transcribed or graded). Kept for the interviewer to see."""
+    need_session(sid)
+    b = body()
+    rec = {"at": time.time(), "spoke": bool(b.get("spoke")), "typed": bool(b.get("typed")),
+           "skipped": bool(b.get("skipped")),
+           "seconds": round(min(600.0, max(0.0, float(b.get("seconds") or 0))), 1), "tries": min(5, int(b.get("tries") or 1))}
+    db.set_artifact(sid, "warmup", rec)
+    print(f"[mock {sid}] warm-up (not scored): " + ("heard them speak, microphone works" if rec["spoke"] else
+                 "typed a reply" if rec["typed"] else "skipped it" if rec["skipped"] else "heard nothing (microphone?)") + f" ({rec['tries']} tr{'y' if rec['tries'] == 1 else 'ies'})", flush=True)
+    return ("", 204)
+
+
 @bp.post("/<int:sid>/prefetch")
 def prefetch_voice(sid):
     """JSON {qid, lead, avatar | voice}: make the interviewer's voice for a question ahead of time, in the background,

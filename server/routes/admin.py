@@ -19,7 +19,7 @@ LINK_SETTINGS = {   # what an interview link sets (the mock page's settings ids)
     "sAvatarLight": re.compile(r"^([2-9]\d|1\d\d|200)$"), "sRoomLight": re.compile(r"^([2-9]\d|1\d\d|200)$"),
 }
 FACING = {"turn": 45, "tilt": 20, "camY": 50}   # the interviewer's pose (mock page sliders), +/- limits
-LINK_FLAGS = ("sCaptions", "sCover", "sCoding", "sRequireCamera", "sRequireFullscreen")
+LINK_FLAGS = ("sCaptions", "sCover", "sCoding", "sWarmup", "sRequireCamera", "sRequireFullscreen")
 
 
 def _safe_next(url):

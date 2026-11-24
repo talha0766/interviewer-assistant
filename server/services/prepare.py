@@ -76,6 +76,11 @@ def wait_for(sid, exclude=(), timeout=300):
         ev.wait(0.5)
 
 
+def forget(sid):
+    """The interview was deleted: its number may be reused, and the new one must get its own questions."""
+    _jobs.pop(sid, None)
+
+
 def wait(sid, timeout=180):
     """If questions are being prepared in the background, wait for them (up to timeout seconds)."""
     ev = _jobs.get(sid)

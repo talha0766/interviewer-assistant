@@ -127,7 +127,7 @@ _CAND_PATHS = [   # (pattern, methods): what a candidate's own interview page us
     (re.compile(r"^/interview/(\d+)(/results)?$"), {"GET"}),
     (re.compile(r"^/api/sessions/(\d+)$"), {"GET"}),
     (re.compile(r"^/api/sessions/(\d+)/(questions|evaluate)$"), {"POST"}),
-    (re.compile(r"^/api/mock/(\d+)/(round|ask|answer|next|say|coding|prefetch)$"), {"POST"}),
+    (re.compile(r"^/api/mock/(\d+)/(round|ask|answer|next|say|coding|prefetch|warmup)$"), {"POST"}),
     (re.compile(r"^/api/integrity/(\d+)/(start|end|report|snapshot)$"), {"POST"}),
 ]
 _CAND_OPEN = re.compile(r"^/api/(tts|tts3d)$")

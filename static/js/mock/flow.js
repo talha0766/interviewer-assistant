@@ -21,6 +21,7 @@ export async function warmUp() {
   try {
     await load();
     prefetch(introText(cfg().count));
+    if (cfg().warmup) prefetch(WARMUP_Q);
     for (let i = 0; i < 40 && !S.running; i++) {        // the first question is made when they agreed: wait for it
       const q = mainQueue().find((x) => !x.coding);
       if (q) return prefetchQuestion(q, "");
@@ -38,7 +39,38 @@ function introText(count) {
     (cfg().meeting
       ? `Take your time, and when you've finished an answer, just pause for a few seconds and I'll move on. Let's begin.`
       : `Take your time, and when you've finished an answer, ${cfg().silence ? "just pause, or" : ""} press Done. ` +
-        `You can also type your answer in the box under me. Let's begin.`);
+        `You can also type your answer in the box under me. Let's begin.`)
+    + (cfg().warmup ? " First, a quick warm-up question. It isn't scored, it's just to get comfortable." : "");
+}
+
+// The warm-up: one easy question before the real ones. Not recorded, transcribed or graded; it lets the candidate
+// get used to answering, and the page checks the microphone picks them up (the server only hears how it went).
+const WARMUPS = ["How's your day going so far?", "What have you been working on lately, in a sentence or two?",
+                 "Where are you joining from today?"];
+const WARMUP_Q = pick(WARMUPS);
+async function warmupQuestion() {
+  const t0 = Date.now();
+  let r = null, tries = 0, again = 0;
+  await say(WARMUP_Q);
+  while (!S.stop) {
+    tries++;
+    r = await listen(false);
+    if (r.kind === "end") return;
+    if (r.kind === "repeat" && again++ < 2) { tries--; await say(WARMUP_Q); continue; }
+    if (r.spoke || r.typed || r.kind === "skip" || tries >= 2) break;
+    await say(cfg().meeting ? "Hmm, I didn't hear anything. Could you check your microphone isn't muted, and say a few words?"
+                            : "Hmm, I didn't hear anything. Could you check your microphone, and say a few words? You can also type in the box under me.");
+  }
+  $("#typed").value = "";
+  if (CANDIDATE) resetAnswerSignals();                 // anything copied or pasted during it doesn't count against Q1
+  api(`/api/mock/${SID}/warmup`, { json: { spoke: !!r?.spoke, typed: !!r?.typed, skipped: r?.kind === "skip", tries,
+                                           seconds: (Date.now() - t0) / 1000 } }).catch(() => {});
+  if (S.stop) return;
+  await say(r?.spoke ? pick(["Thanks, I can hear you clearly.", "Great, that came through fine."]) + " Now, the first question."
+          : r?.typed ? "Thanks, got that. Now, the first question."
+          : r?.kind === "skip" ? "Sure. Let's go to the first question."
+          : cfg().meeting ? "I still can't hear you, but let's carry on. Let me know if you'd like me to repeat anything."
+          : "I still can't hear you. You can type your answers in the box under me instead. Now, the first question.");
 }
 
 // ▶ Start interview: the full run.
@@ -117,6 +149,7 @@ export async function start() {
   const first = ahead(firstP, 0);                      // ...then question 1 behind them
   await introSpoken;
   if (endedEarly()) return;
+  if (cfg().warmup) { await warmupQuestion(); if (endedEarly()) return; }
   let q = await settle(first, "One moment, I'm getting the first question ready…");
   if (endedEarly()) return;
   if (!q) { toast("⚠ Couldn't prepare the questions. Please try again in a minute.", 9000); return reset(); }

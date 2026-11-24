@@ -23,6 +23,9 @@ MAX_REQUEST_BYTES = 200 * 1024 ** 2     # every other request (answers, document
 MAX_DOC_BYTES = 20 * 1024 ** 2          # one resume / job description / document: it's read into memory to extract
 DB_PATH = ROOT / "interviews.db"
 KEPT_DIR = ROOT / "kept_answers"   # recordings of answers waiting for Gemini (services/deferred.py); deleted once graded
+ANSWER_AUDIO_DIR = ROOT / "answer_audio"   # candidates' answers, to play back (services/answer_audio.py)
+# How long answer recordings are kept, in days (0 = not kept). The Links page changes it; this is the starting value.
+ANSWER_AUDIO_DAYS = int(os.getenv("ANSWER_AUDIO_DAYS", "30"))
 UPLOAD_ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.heic"
 
 # ---------------------------------------------------------------- Gemini

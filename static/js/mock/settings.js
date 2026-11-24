@@ -3,7 +3,7 @@ import { $, store } from "../common/dom.js";
 import { BOT } from "./state.js";
 
 const FIELDS = ["sInterviewer", "sView", "sBackground", "sLipsync", "sAvatarLight", "sRoomLight", "sCount", "sFollow", "sSilence", "sFeedback", "sVoice",
-                "sFocus", "sCaptions", "sCover", "sCoding", "sCodingLevel", "sListen", "sOutput", "sMicSens", "botMeet", "botPublic"];
+                "sFocus", "sCaptions", "sWarmup", "sCover", "sCoding", "sCodingLevel", "sListen", "sOutput", "sMicSens", "botMeet", "botPublic"];
 const prop = (id) => ($("#" + id).type === "checkbox" ? "checked" : "value");
 
 // In a meeting (Listen to = meeting tab) the candidate can't click or type on this page, so the run is
@@ -16,7 +16,7 @@ export const cfg = () => ({
   count: +$("#sCount").value || 8, follow: +$("#sFollow").value,
   silence: inMeeting() ? (+$("#sSilence").value || 6) : +$("#sSilence").value,
   feedback: inMeeting() ? "end" : $("#sFeedback").value, voice: $("#sVoice").value, focus: $("#sFocus").value.trim(),
-  captions: $("#sCaptions").checked, coding: $("#sCoding").checked, codingLevel: $("#sCodingLevel").value,
+  captions: $("#sCaptions").checked, warmup: !!$("#sWarmup")?.checked, coding: $("#sCoding").checked, codingLevel: $("#sCodingLevel").value,
   cover: $("#sCover").checked, listen: !BOT && inMeeting() ? "tab" : "mic", meeting: inMeeting(), bot: BOT,
   micSens: $("#sMicSens").value || "normal",
   interviewer: $("#sInterviewer").value, view: $("#sView").value, background: $("#sBackground").value,

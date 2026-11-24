@@ -12,6 +12,8 @@ A web app the interviewer runs during the interview. It covers:
 | 6 | Skills: level shown (0–5), where the evidence came from, which JD requirements are matched or missing | `server/ai/assessment.py` |
 | 7–8 | Scorecard: overall score, hire recommendation, competencies with evidence, technical level, strengths, weaknesses, feedback for the candidate and for the hiring team. Download it as a Markdown report. | `server/ai/assessment.py`, `server/services/report.py` |
 | 9 | Coding round: LeetCode (search by topic), Codewars (official API), Techie Delight (each page checked). Gemini picks the topics; problems that can't be found are dropped. | `server/coding_sources.py` |
+| 10 | Candidate links: an optional warm-up question first, not recorded or scored, that lets them settle in and checks their microphone picks them up | `static/js/mock/flow.js` |
+| 11 | Answer recordings: play back each spoken answer under its question in the workspace; kept for the days set on the Links page (or not at all) | `server/services/answer_audio.py` |
 
 ## Setup
 You need **Python 3.10 or newer**, **ffmpeg**, **Chrome** and a **Gemini API key** (free at

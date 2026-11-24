@@ -126,3 +126,9 @@ header { flex-wrap: wrap; row-gap: 8px; }
 .finish { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; margin: 4px 0 8px; padding: 6px 8px;
           background: #f6f7fa; border-radius: 6px; }
 .finish .good { color: var(--good, #1d7a45); } .finish .bad { color: var(--bad, #b3261e); } .finish .hint { flex-basis: 100%; }
+
+/* answer recordings under a question (workspace) */
+.clips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; font-size: 13px; }
+.clips .clip { display: inline-flex; align-items: center; gap: 6px; }
+.clips audio { height: 30px; max-width: 260px; }
+.warmline { margin: 4px 0 8px; }

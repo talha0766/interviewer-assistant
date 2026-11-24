@@ -46,6 +46,25 @@ function deliveryChip(q) {
   return `<span class="chip light" title="${esc((d.tips || []).join(" ") || "Clear, steady delivery")}">🗣 ${d.wpm ?? "?"} wpm · ${d.filler_count} filler${d.filler_count === 1 ? "" : "s"}</span>`;
 }
 
+// mock / link answers: play back each attempt's recording (kept for the days set on the Links page)
+function clips(q) {
+  const a = (q.attempts || []).map((x, i) => ({ ...x, n: i + 1 })).filter((x) => x.audio || x.audio_url);
+  if (!a.length) return "";
+  const one = (x) => x.audio_url
+    ? `<span class="clip">${a.length > 1 ? `<small>Answer ${x.n}</small>` : ""}<audio controls preload="none" src="${x.audio_url}"></audio></span>`
+    : `<small class="muted">Answer ${x.n}: recording deleted (past the keep time)</small>`;
+  return `<div class="clips">🎧 ${a.map(one).join("")}</div>`;
+}
+
+// The unscored warm-up question of a mock / link interview: did the microphone pick them up?
+function warmupLine() {
+  const w = state.data.warmup;
+  if (!w) return "";
+  const how = w.spoke ? "they spoke and the microphone picked them up" : w.typed ? "they typed a reply (no speech heard)"
+            : w.skipped ? "they skipped it" : "nothing heard: their microphone may not have worked";
+  return `<p class="hint warmline">Warm-up question (not scored): ${how}${w.tries > 1 ? `, after ${w.tries} tries` : ""}.</p>`;
+}
+
 // Earlier interviews: ticked = taken into account (same name + earlier = ticked automatically).
 export function renderHistory() {
   const h = state.data.history || [];
@@ -71,6 +90,7 @@ function qCard(q) {
                                      : `<span class="chip ${q.category}">${esc(q.category?.replace(/_/g, " "))}</span>`}
       ${q.skill ? `<span class="chip">${esc(q.skill)}</span>` : ""}${q.difficulty ? `<span class="chip diff-${q.difficulty}">${esc(q.difficulty)}</span>` : ""}${q.probe ? `<span class="chip probe" title="kind of follow-up">${esc(PROBE_LABEL[q.probe] || q.probe)}</span>` : ""}${timingChip(q.timing)}${deliveryChip(q)}</div>
     <div class="qtext">${esc(q.question)}</div>
+    ${clips(q)}
     ${q.model_answer ? `<details><summary>model answer · key points</summary>
       <p class="model">${esc(q.model_answer)}</p>
       <ul>${(q.key_points || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
@@ -87,7 +107,7 @@ function qCard(q) {
 
 export function renderQuestions() {
   const qs = state.data.questions;
-  $("#qList").innerHTML = qs.filter((q) => q.kind === "generated").map(qCard).join("") || '<p class="empty">Generate questions from the JD, company and resume.</p>';
+  $("#qList").innerHTML = warmupLine() + (qs.filter((q) => q.kind === "generated").map(qCard).join("") || '<p class="empty">Generate questions from the JD, company and resume.</p>');
   $("#fList").innerHTML = qs.filter((q) => q.kind === "followup").reverse().map(qCard).join("") || '<p class="empty">Follow-ups appear here as the candidate answers.</p>';
   const cur = qs.find((q) => q.id === state.currentQ);
   $("#current").classList.toggle("hidden", !cur);

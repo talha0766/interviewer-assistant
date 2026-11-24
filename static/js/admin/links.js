@@ -21,7 +21,7 @@ function render(links) {
     return `<div class="lk" data-id="${l.id}">
       <div class="row"><span class="title">${esc(l.role_title || "Interview")}${l.company ? ` · ${esc(l.company)}` : ""}</span>
         ${l.problem ? `<span class="off">${esc(l.problem.replace("This interview link ", "").replace(/\.$/, ""))}</span>` : ""}
-        <span class="meta">${used}${l.template ? ` · template "${esc(l.template)}"` : ""}${l.rubric?.length ? ` · rubric of ${l.rubric.length}` : ""}${l.questions?.length ? ` · ${l.questions.length} fixed` : ""} · ${s.sCount || "?"} questions${s.sCoding ? " + coding" : ""}${s.sRequireCamera ? " · camera" : ""}${s.sRequireFullscreen ? " · full screen" : ""}${l.expires ? ` · until ${esc(l.expires)}` : ""} · made ${when(l.created_at)}</span></div>
+        <span class="meta">${used}${l.template ? ` · template "${esc(l.template)}"` : ""}${l.rubric?.length ? ` · rubric of ${l.rubric.length}` : ""}${l.questions?.length ? ` · ${l.questions.length} fixed` : ""} · ${s.sCount || "?"} questions${s.sCoding ? " + coding" : ""}${s.sWarmup ? " · warm-up" : ""}${s.sRequireCamera ? " · camera" : ""}${s.sRequireFullscreen ? " · full screen" : ""}${l.expires ? ` · until ${esc(l.expires)}` : ""} · made ${when(l.created_at)}</span></div>
       <div class="row"><code>${esc(url)}</code>
         <button class="tiny copy" data-url="${esc(url)}">Copy link</button>
         <button class="tiny ghost toggle" data-on="${l.active ? 0 : 1}">${l.active ? "Turn off" : "Turn on"}</button>
@@ -152,7 +152,28 @@ $("#tplList").onclick = async (e) => {
   }
 };
 
+// How long answer recordings are kept (services/answer_audio.py).
+let keep = null;
+function showKeep(k) {
+  keep = k;
+  $("#keepDays").value = String(k.days);
+  $("#keepUse").textContent = k.days ? `${k.files} kept now (${k.mb} MB).` : "Not recorded: answers can't be played back.";
+}
+async function loadKeep() { try { showKeep(await api("/api/settings/recordings")); } catch {} }
+$("#keepDays").onchange = async (e) => {
+  const days = +e.target.value;
+  if (keep && days < keep.days && keep.files &&
+      !confirm(days ? `Recordings older than ${days} day${days > 1 ? "s" : ""} will be deleted now. Go ahead?`
+                    : `Stop keeping recordings, and delete the ${keep.files} kept so far?`)) return showKeep(keep);
+  try {
+    showKeep(await api("/api/settings/recordings", { method: "PUT", headers: { "Content-Type": "application/json" },
+                                                     body: JSON.stringify({ days }) }));
+    toast("Saved.");
+  } catch (err) { toast("⚠ " + err.message, 8000); loadKeep(); }
+};
+
 mockDefaults();
 refresh();
 loadTemplates();
+loadKeep();
 setInterval(refresh, 30000);     // new candidates show up by themselves

@@ -10,7 +10,7 @@ import traceback
 from flask import current_app, jsonify, request
 
 from .. import ai, config, db
-from ..services import access, ailike, answer_checks, console, coverage, deferred, delivery, grading, integrity, mock, notes, \
+from ..services import access, ailike, answer_audio, answer_checks, console, coverage, deferred, delivery, grading, integrity, mock, notes, \
     turns as turn_step, voice_ahead
 from .common import err, need_session, own_question
 
@@ -159,6 +159,8 @@ def answer(sid):
             threading.Thread(target=answer_checks.typed_ai_check, args=(sid, s, q, typed, bnote, up, entry), daemon=True).start()
         attempts = (q.get("attempts") or []) + [{"at": time.time(), "answer": spoken, "typed": typed, "evaluation": ev,
                                                  "delivery": dlv, **timing}]
+        if raw:                                          # its recording, to play back in the workspace
+            attempts[-1]["audio"] = answer_audio.save(sid, qid, len(attempts), raw, ext) or None
         db.update_question(qid, evaluation=ev, attempts=attempts)
         # Fewer calls: notes every 3rd graded answer (in full at the end, before the scorecard); coverage after each
         # answer only when the interviewer picks questions by it, otherwise once at the end of the round.

@@ -3,7 +3,7 @@ from flask import Blueprint, jsonify, request
 
 from .. import db
 from ..extract import guess_name
-from ..services import delivery, history, notes, roles, rounds, timing
+from ..services import answer_audio, delivery, history, notes, prepare, roles, rounds, timing
 from . import compare
 from .common import body, need_session, read_files
 
@@ -66,6 +66,7 @@ def session_state(sid):
     s = need_session(sid)
     segs = db.get_segments(sid)
     questions = timing.annotate(sid, db.get_questions(sid), segs)   # each asked one gets "timing"
+    answer_audio.annotate(sid, questions)                           # and each kept recording a URL to play it
     return jsonify({
         "session": {k: s[k] for k in ("id", "candidate_name", "role_title", "company")},
         "typed": {k: db.get_session_row(sid)[k] or "" for k in db.PASTED_FIELDS},   # pasted text, editable
@@ -83,6 +84,7 @@ def session_state(sid):
         "summary": db.get_artifact(sid, "summary"),
         "decision": compare.decision(sid),                 # the interviewer's own call (status, rating, tags, note)
         "rubric": db.get_artifact(sid, "rubric"),          # from a role template: what the scorecard scores
+        "warmup": db.get_artifact(sid, "warmup"),          # the unscored warm-up: did the microphone work
         "delivery": delivery.session_summary(questions),   # mock interviews: pace, fillers, pauses overall
         "history": history.options(sid),
         "rounds": [{"at": r["at"], "score": r["scorecard"].get("overall_score"), "recommendation": r["scorecard"].get("recommendation"),
@@ -95,6 +97,7 @@ def delete_session(sid):
     need_session(sid)
     db.delete_session(sid)
     notes.forget(sid)
+    prepare.forget(sid)
     return jsonify({"ok": True})
 
 

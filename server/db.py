@@ -59,6 +59,8 @@ def init_db():
             CREATE TABLE IF NOT EXISTS roles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT, created_at REAL, updated_at REAL
             );
+            -- app-wide settings changed in the app (e.g. how long answer recordings are kept)
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
             CREATE INDEX IF NOT EXISTS questions_by_session ON questions (session_id);
             CREATE INDEX IF NOT EXISTS segments_by_session ON segments (session_id);
             CREATE INDEX IF NOT EXISTS documents_by_session ON documents (session_id);
@@ -79,6 +81,7 @@ def create_session(**fields):
             sid += 1
         for table in ("documents", "questions", "segments", "artifacts", "kept"):  # leftovers of a deleted interview
             c.execute(f"DELETE FROM {table} WHERE session_id=?", (sid,))
+        _drop_files(sid)
         c.execute(
             "INSERT INTO sessions (id, candidate_name, role_title, company, company_info, job_description, resume_text, created_at)"
             " VALUES (?,?,?,?,?,?,?,?)",
@@ -153,6 +156,13 @@ def delete_session(sid):
         for table in ("documents", "questions", "segments", "artifacts", "kept"):
             c.execute(f"DELETE FROM {table} WHERE session_id=?", (sid,))
         c.execute("DELETE FROM sessions WHERE id=?", (sid,))
+    _drop_files(sid)
+
+
+def _drop_files(sid):
+    """The interview's answer recordings (interview numbers are reused: a new one mustn't get an old one's audio)."""
+    import shutil
+    shutil.rmtree(config.ANSWER_AUDIO_DIR / str(int(sid)), ignore_errors=True)
 
 
 def list_sessions():
@@ -385,3 +395,16 @@ def get_artifact(sid, kind):
     with _conn() as c:
         r = c.execute("SELECT payload FROM artifacts WHERE session_id=? AND kind=?", (sid, kind)).fetchone()
     return json.loads(r["payload"]) if r else None
+
+
+# ---------- app settings ----------
+def get_setting(key, default=None):
+    with _conn() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return json.loads(r["value"]) if r else default
+
+
+def set_setting(key, value):
+    with _lock, _conn() as c:
+        c.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                  (key, json.dumps(value)))
