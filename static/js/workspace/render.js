@@ -73,11 +73,11 @@ export function renderHistory() {
   const row = (x) => `<label class="hist"><input type="checkbox" data-id="${x.id}" ${x.used ? "checked" : ""}>
     #${x.id} ${esc(x.candidate_name)} · ${esc(x.role_title || "")}${x.company ? " @ " + esc(x.company) : ""}
     <small>${new Date((x.created_at || 0) * 1000).toLocaleDateString()}${x.recommendation ? ` · ${esc(x.recommendation)} (${x.score})` : ""}
-    ${x.auto ? " · same name" : ""}${!x.earlier ? " · newer than this one" : ""}</small></label>`;
+    ${x.auto ? " · same name" : ""}${x.hold && !x.used ? " · same name, not linked: from an interview link without the same email (tick it if it's the same person)" : ""}${!x.earlier ? " · newer than this one" : ""}</small></label>`;
   const same = h.filter((x) => x.same_name || x.used), others = h.filter((x) => !x.same_name && !x.used);
   const rounds = state.data.rounds || [];
   $("#histSummary").textContent = `🕘 Earlier interviews with this candidate (${used.length})` + (rounds.length ? ` · ${rounds.length} mock round${rounds.length > 1 ? "s" : ""} in this one` : "");
-  $("#histList").innerHTML = (rounds.length ? `<div class="rounds"><b>Mock rounds in this interview</b> (always taken into account)
+  $("#histList").innerHTML = (rounds.length ? `<div class="rounds"><b>Mock rounds in this interview</b> (each new round is compared with the ones before it; re-scoring the whole interview isn't)
       ${rounds.map((r, i) => `<div class="hist">Round ${i + 1} · ${new Date(r.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} · ${esc(r.recommendation || "")} (${r.score ?? "-"}) · ${r.questions} question${r.questions === 1 ? "" : "s"}</div>`).join("")}</div>` : "") +
     (same.map(row).join("") || '<p class="empty">No other interviews with this candidate.</p>') +
     (others.length ? `<details><summary><small>Link a different interview (${others.length})</small></summary>${others.map(row).join("")}</details>` : "");

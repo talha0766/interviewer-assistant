@@ -57,11 +57,13 @@ def evaluate(sid):
             lock.release()
             return jsonify(card)
     try:
-        s = history.session(sid)   # + earlier interviews with this candidate
+        is_round = bool(b.get("round")) and rounds.current_start(sid)   # end of a mock round
+        # + earlier interviews with this candidate; the earlier rounds of this one only when scoring a new round
+        # (re-scoring the whole interview covers them all: it isn't compared with its own earlier scorecard)
+        s = history.session(sid, with_rounds=bool(is_round))
         notes.update(sid, force=True)  # make sure notes include the tail of the interview
         sk_before = db.get_artifact(sid, "skills")   # the skills report is refreshed by the scorecard call itself
         practice = bool((db.get_artifact(sid, "practice") or {}).get("on"))  # set by the mock-interview page
-        is_round = bool(b.get("round")) and rounds.current_start(sid)   # end of a mock round
         if is_round:
             coverage.refresh_soon(sid)   # mocks skip it per answer (unless coverage-driven): once now, alongside the scorecard
         scored = (rounds.transcript(sid) if is_round else None) or db.transcript_text(sid, ids=True)
