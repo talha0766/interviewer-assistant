@@ -35,7 +35,8 @@ export const verdictBox = (c, label) => `<div class="verdict rec-${c.recommendat
 // Competency dots table, with communication as the last row.
 export const competencyTable = (c, links = false) => `<table>${c.competencies.map((x) =>
   `<tr title="${esc(x.evidence)}"><td>${esc(x.name)} ${evidence(x.evidence_ids, links)}</td><td class="dots">${dots(x.score)}</td></tr>`).join("")}
-  <tr><td>Communication</td><td class="dots">${dots(c.communication_score)}</td></tr></table>`;
+  ${c.communication_score && !c.competencies.some((x) => /^communication$/i.test(x.name || ""))   // (unless a rubric has it)
+    ? `<tr><td>Communication</td><td class="dots">${dots(c.communication_score)}</td></tr>` : ""}</table>`;
 
 export const pointList = (points, cls, links = false) => `<ul>${points.map((p) =>
   `<li class="${cls}"><b>${esc(p.point)}</b> ${evidence(p.evidence_ids, links)} — ${esc(p.evidence)}</li>`).join("")}</ul>`;

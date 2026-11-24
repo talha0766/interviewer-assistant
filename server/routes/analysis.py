@@ -5,7 +5,7 @@ import time
 from flask import Blueprint, Response, jsonify, request
 
 from .. import ai, coding_sources, db
-from ..services import coverage, deferred, evidence, export, grading, history, notes, report, rounds, summary
+from ..services import coverage, deferred, evidence, export, grading, history, notes, report, roles, rounds, summary
 from .common import err, need_session
 
 bp = Blueprint("analysis", __name__, url_prefix="/api")
@@ -66,8 +66,13 @@ def evaluate(sid):
             coverage.refresh_soon(sid)   # mocks skip it per answer (unless coverage-driven): once now, alongside the scorecard
         scored = (rounds.transcript(sid) if is_round else None) or db.transcript_text(sid, ids=True)
         ev = evidence.for_scorecard(sid, rounds.current_start(sid) if is_round else None)   # grades, coverage, integrity
+        rub = roles.rubric(sid)                                   # the role template's competencies, if any
         card = ai.evaluate(s, scored, db.get_artifact(sid, "notes"), sk_before, practice=practice, with_skills=True,
-                           **({"evidence": ev} if ev else {}))
+                           **({"evidence": ev} if ev else {}), **({"rubric": roles.scorecard_block(rub)} if rub else {}))
+        if rub:                                                   # in the rubric's order (Gemini sometimes reorders)
+            order = {r["name"].lower(): i for i, r in enumerate(rub)}
+            card["competencies"] = sorted(card.get("competencies") or [], key=lambda c: order.get(c.get("name", "").lower(), 99))
+            card["rubric"] = [r["name"] for r in rub]
         sk = card.pop("skills_report", None)
         if sk:
             db.set_artifact(sid, "skills", sk)

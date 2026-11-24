@@ -113,3 +113,16 @@ form.typed-edit textarea, form.typed-edit input:not([type=checkbox]) { width: 10
 .ig-snaps { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; } .ig-snaps img { height:64px; border-radius:4px; border:2px solid var(--bad); }
 .tabs { flex-wrap:wrap; } .tabs button { padding:6px 9px; }   /* room for the Integrity tab: wraps when narrow */
 .ig-snaps img.rejected { border-color:#9aa3b8; opacity:.55; }
+
+/* header: search + filter for the interview list (js/workspace/sessions.js) */
+#sessionSearch { width: 150px; } #sessionFilter { max-width: 150px; } #sessionSelect { max-width: 330px; }
+header { flex-wrap: wrap; row-gap: 8px; }
+/* your decision on the open candidate (js/workspace/hiring.js) */
+.decision { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 8px; font-size: 13px; }
+.decision select, .decision input { font-size: 13px; padding: 3px 6px; }
+.decision input[name=tags] { width: 160px; } .decision .note { flex: 1; min-width: 140px; }
+.decision .st-shortlisted { background: #e6f6ec; border-color: #7cc49a; } .decision .st-rejected { background: #fdeaea; border-color: #e3a0a0; }
+/* ✓ Finish & build report progress (js/workspace/finish.js) */
+.finish { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; margin: 4px 0 8px; padding: 6px 8px;
+          background: #f6f7fa; border-radius: 6px; }
+.finish .good { color: var(--good, #1d7a45); } .finish .bad { color: var(--bad, #b3261e); } .finish .hint { flex-basis: 100%; }

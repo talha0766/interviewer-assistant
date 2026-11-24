@@ -56,7 +56,7 @@ Everything on this page (the workspace, question generator, notes, coverage, Int
 settings, meeting controls, bot) is the **admin side**: sign in with `ADMIN_PASSWORD` from `.env`. The login lasts
 `ADMIN_HOURS` (default 12). The cookie is signed with `.secret_key`, made on first start: keep it private like `.env`.
 
-Candidates never see the admin side. In **🔗 Interview links** you create a link with the job and the interview
+Candidates never see the admin side. In **🔗 Links** you create a link with the job and the interview
 settings (interviewer, number of questions, follow-ups, coding, optional expiry date and number of candidates) and
 send it. The candidate opens it, enters their name and email, uploads their resume, agrees to how it works, and takes
 the interview with the virtual interviewer. At the end they see their scores, strengths, what to improve and overall
@@ -66,7 +66,7 @@ flags. Each one shows up here as its own interview (marked 🔗 in the list) wit
 For candidates outside your network, use the tunnel address (`bash tunnel.sh`) as the links page's public address.
 
 ## Using it
-1. **+ New interview** → company, role, company info, JD, then one or more resumes. Each resume becomes its own interview.
+1. **+ New** → company, role, company info, JD, then one or more resumes. Each resume becomes its own interview.
 2. **Generate** questions. Click **Ask now** on the question you're asking; follow-ups are generated for that question.
 3. Tick the consent box, then **Start recording**.
    - *Online call*: Chrome asks you to share a tab. Pick the Meet/Zoom/Teams tab and turn on **Share tab audio**.
@@ -74,7 +74,7 @@ For candidates outside your network, use the tunnel address (`bash tunnel.sh`) a
 4. Notes fill in automatically. Use **Evaluate & score** at the end, then **Download report**.
 
 ## Mock interview (practice mode)
-Open an interview and click **🎙 Mock interview**. A simple 2D avatar asks this interview's unasked questions out loud (or generates new ones from the JD and your resume). You answer into your mic, and after each answer you get a grade, coaching, a stronger example answer, and **Try again**. The avatar asks follow-ups, and at the end it writes a practice scorecard.
+Open an interview and click **🎙 Mock**. A simple 2D avatar asks this interview's unasked questions out loud (or generates new ones from the JD and your resume). You answer into your mic, and after each answer you get a grade, coaching, a stronger example answer, and **Try again**. The avatar asks follow-ups, and at the end it writes a practice scorecard.
 - **Voice:** *Kokoro* (default) runs on your computer in the browser. It's free and needs no API calls; the model (~90 MB) downloads once from Hugging Face and the browser keeps it. *Gemini* voices use your API key (`GEMINI_TTS_MODEL`, default `gemini-3.8-flash-tts`). If Kokoro fails, the app uses Gemini; if Gemini also fails, it uses the browser's own voice.
 - **Lip sync:** `static/js/mock/avatar2d.js` picks one of six mouth drawings from how loud the voice is at each moment. To change the look, edit the SVG in that file.
 - Answers end when you press **Done** / Space, or after a pause (set in Settings).
@@ -115,8 +115,11 @@ server/
   ai/                      Gemini: client.py (call + backup model), schemas.py, prompts.py,
                            questions.py, audio.py, assessment.py, coding.py, speech.py
   voice/                   kokoro.py + visemes.py (3D interviewers' voice and mouth shapes)
-  services/                grading.py, notes.py, recording.py, report.py, mock.py, bot.py, integrity.py
-  routes/                  Flask blueprints: pages, sessions, questions, transcript, analysis, mock, bot, voice, integrity
+  services/                grading.py, notes.py, recording.py, report.py, mock.py, bot.py, roles.py, deferred.py,
+                           answer_checks.py (integrity checks on one answer), voice_ahead.py,
+                           integrity.py (entry point) + integrity_store, _files, _link, _pictures, _timeline
+  routes/                  Flask blueprints: pages, sessions, questions, transcript, analysis, mock (+ mock_answer.py),
+                           bot, voice, integrity, admin, candidate, roles, compare
 templates/                 index.html, overlay.html, mock.html, mock_controls.html, check.html
 static/
   style.css  mock.css  overlay.css

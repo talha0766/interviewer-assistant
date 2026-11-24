@@ -55,6 +55,10 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id INTEGER, form TEXT, audio_path TEXT, filename TEXT, created_at REAL
             );
+            -- role templates (services/roles.py): a job's setup + rubric + fixed questions, reused for links and interviews
+            CREATE TABLE IF NOT EXISTS roles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT, created_at REAL, updated_at REAL
+            );
             CREATE INDEX IF NOT EXISTS questions_by_session ON questions (session_id);
             CREATE INDEX IF NOT EXISTS segments_by_session ON segments (session_id);
             CREATE INDEX IF NOT EXISTS documents_by_session ON documents (session_id);
@@ -301,6 +305,38 @@ def seg_line(s, ids=True):
 def _mmss(t):
     t = int(t or 0)
     return f"{t // 60:02d}:{t % 60:02d}"
+
+
+# ---------- role templates (services/roles.py) ----------
+def _role(row):
+    return {"id": row["id"], "created_at": row["created_at"], "updated_at": row["updated_at"], **json.loads(row["payload"] or "{}")}
+
+
+def save_role(payload, role_id=None):
+    """Adds a role template, or replaces the one with role_id. -> its id."""
+    now = time.time()
+    with _lock, _conn() as c:
+        if role_id:
+            c.execute("UPDATE roles SET payload=?, updated_at=? WHERE id=?", (json.dumps(payload), now, role_id))
+            return role_id
+        return c.execute("INSERT INTO roles (payload, created_at, updated_at) VALUES (?,?,?)",
+                         (json.dumps(payload), now, now)).lastrowid
+
+
+def list_roles():
+    with _conn() as c:
+        return [_role(r) for r in c.execute("SELECT * FROM roles ORDER BY updated_at DESC")]
+
+
+def get_role(role_id):
+    with _conn() as c:
+        r = c.execute("SELECT * FROM roles WHERE id=?", (role_id,)).fetchone()
+    return _role(r) if r else None
+
+
+def delete_role(role_id):
+    with _lock, _conn() as c:
+        c.execute("DELETE FROM roles WHERE id=?", (role_id,))
 
 
 # ---------- kept answers (services/deferred.py) ----------

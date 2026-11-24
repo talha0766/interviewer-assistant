@@ -1,4 +1,5 @@
-"""Mock interview helpers: turn a generated coding problem into a question the avatar can ask."""
+"""Mock interview helpers: turn a generated coding problem into a question the avatar can ask, join Gemini's pieces of
+an answer into transcript lines, and word a follow-up as the interviewer says it."""
 import difflib
 import re
 
@@ -88,3 +89,33 @@ def pick_next(questions, items, asked_this_run):
         if got:
             return got
     return None, None, None
+
+
+PAUSE_SPLIT = 2.5       # s of silence between two pieces of an answer that starts a new transcript line
+WORDS_PER_S = 2.5       # (Gemini gives when each piece starts, not when it ends: its end is estimated from its words)
+
+
+def join_rows(rows):
+    """Gemini cuts an answer into short pieces; the transcript keeps them as one line unless there was a real pause
+    (PAUSE_SPLIT or more) between them."""
+    out = []
+    for r in rows:
+        p = out[-1] if out else None
+        if p and r["t_start"] - (p["t_start"] + len(p["text"].split()) / WORDS_PER_S) < PAUSE_SPLIT:
+            p["text"] = p["text"].rstrip() + " " + r["text"].lstrip()
+        else:
+            out.append(dict(r))
+    return out
+
+
+FOLLOW_LEADS = ["", "Follow-up on that: ", "Let me dig into that a little. "]   # (as state.js; picked here now)
+LABEL = re.compile(r"^\s*(what[\s-]*if|probe|probing|deeper|go deeper|follow[\s-]*up|clarif\w*|scenario|challenge|"
+                   r"break\s*(&|and)\s*fix|trade[\s-]*offs?|example|edge cases?)\s*[:\-–]\s*", re.I)
+
+
+def clean_followup(text):
+    """A follow-up as the interviewer says it: without a kind label Gemini sometimes leaves on it ("What-if: …")."""
+    t = (text or "").strip()
+    while LABEL.match(t):
+        t = LABEL.sub("", t, count=1)
+    return t[:1].upper() + t[1:] if t else t

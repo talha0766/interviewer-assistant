@@ -51,18 +51,20 @@ EVIDENCE_USE = (
 )
 
 
-def evaluate(session, transcript, notes, skills, practice=False, with_skills=False, evidence=""):
+def evaluate(session, transcript, notes, skills, practice=False, with_skills=False, evidence="", rubric=""):
     """with_skills: also return the skills report (as extract_skills would) under "skills_report", in the same call.
-    evidence = services/evidence.py's block: per-answer grades, coverage, integrity checks, delivery."""
+    evidence = services/evidence.py's block: per-answer grades, coverage, integrity checks, delivery.
+    rubric = services/roles.py's scorecard_block: the role's competencies to score, instead of choosing them."""
     prompt = (
         f"{context(session)}\n"
         f"FULL TRANSCRIPT:\n{transcript or '(no transcript)'}\n\n"
         f"INTERVIEWER NOTES: {json.dumps(notes or {}, ensure_ascii=False)}\n"
         f"SKILLS ANALYSIS: {json.dumps(skills or {}, ensure_ascii=False)}\n\n"
         + (f"{evidence}\n{EVIDENCE_USE}\n" if evidence else "") +
-        "Produce a structured scorecard. Competencies should be the 4-7 most important ones for this JD "
-        "(e.g. core technical skill, problem solving, system design, communication, ownership, role-specific). "
-        "Every score needs concrete evidence (quote or paraphrase what was said). Weaknesses must be specific and "
+        "Produce a structured scorecard. "
+        + (rubric or "Competencies should be the 4-7 most important ones for this JD "
+           "(e.g. core technical skill, problem solving, system design, communication, ownership, role-specific). ")
+        + "Every score needs concrete evidence (quote or paraphrase what was said). Weaknesses must be specific and "
         "fair. feedback_for_candidate is a kind, constructive paragraph that could be shared with them. "
         "If the transcript is too short to judge, use recommendation 'Insufficient Evidence' and low confidence."
         + EVIDENCE_RULE + " progress = if EARLIER INTERVIEWS are given, how this one compares: what improved, what didn't, what is still open from before, in 2-3 sentences; otherwise an empty string." + (PRACTICE_SCORECARD_NOTE if practice else "")

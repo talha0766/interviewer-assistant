@@ -6,7 +6,7 @@ import secrets
 from flask import Blueprint, jsonify, redirect, render_template, request
 
 from .. import config, db, voice
-from ..services import access
+from ..services import access, roles
 from .common import body, read_files
 
 bp = Blueprint("admin", __name__)
@@ -92,7 +92,10 @@ def create_link():
     payload = {"role_title": f.get("role_title", "").strip()[:200], "company": f.get("company", "").strip()[:200],
                "company_info": f.get("company_info", "").strip()[:20000], "job_description": jd[:60000],
                "expires": exp, "max_uses": int(mx) if mx.isdigit() and int(mx) > 0 else None,
-               "settings": _settings(f)}
+               "settings": _settings(f),
+               # from a role template (or typed in): every candidate gets these questions first and this rubric
+               "rubric": roles.parse_rubric(f.get("rubric")), "questions": roles.parse_questions(f.get("questions")),
+               "template": f.get("template_name", "").strip()[:120]}
     link_id = db.add_link(secrets.token_urlsafe(12), payload)
     base = (f.get("base") or request.host_url).rstrip("/")
     return jsonify({**_public(db.get_link(link_id), base), "warnings": warnings})

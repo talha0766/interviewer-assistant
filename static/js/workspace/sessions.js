@@ -4,24 +4,56 @@ import { $, busy, esc, toast } from "../common/dom.js";
 import { renderAll, TYPED } from "./render.js";
 import { watchUpload } from "./recording.js";
 import { state } from "./state.js";
+import { renderDecision } from "./hiring.js";
 
-const optionsHtml = (list) => '<option value="">— select interview —</option>' +
-  list.map((s) => `<option value="${s.id}">#${s.id} ${esc(s.candidate_name)} — ${esc(s.role_title || "")} ${s.company ? "@ " + esc(s.company) : ""}${s.from_link ? ` · 🔗 ${esc(s.status || "link")}` : ""}</option>`).join("");
+// The interview list, narrowed by the header's search box and filter. The open interview is listed only if it matches:
+// it stays open in the workspace, and the placeholder says it's hidden by the filter.
+const MARK = { shortlisted: " ★", rejected: " ✗" };
+const FILTERS = {
+  all: () => true, link: (s) => s.from_link, here: (s) => !s.from_link,
+  progress: (s) => s.from_link && ["registered", "started"].includes(s.status), finished: (s) => s.status === "finished",
+  undecided: (s) => (s.decision || "new") === "new", shortlisted: (s) => s.decision === "shortlisted",
+  rejected: (s) => s.decision === "rejected",
+};
+let allList = [];
+function visible(list) {
+  const q = ($("#sessionSearch")?.value || "").trim().toLowerCase(), f = FILTERS[$("#sessionFilter")?.value] || FILTERS.all;
+  const hay = (s) => [`#${s.id}`, s.candidate_name, s.role_title, s.company, ...(s.tags || [])].join(" ").toLowerCase();
+  return list.filter((s) => f(s) && (!q || q.split(/\s+/).every((w) => hay(s).includes(w))));
+}
+const optionsHtml = (list) => {
+  const shown = visible(list);
+  const hidden = state.sid && !shown.some((s) => String(s.id) === String(state.sid)) ? " · open one not shown" : "";
+  return `<option value="">${shown.length === list.length ? "— select interview —" : `— ${shown.length} of ${list.length} interviews${hidden} —`}</option>` +
+    shown.map((s) => `<option value="${s.id}">#${s.id} ${esc(s.candidate_name)}${MARK[s.decision] || ""} — ${esc(s.role_title || "")} ${s.company ? "@ " + esc(s.company) : ""}${s.from_link ? ` · 🔗 ${esc(s.status || "link")}` : ""}${s.score != null ? ` · ${s.score}` : ""}</option>`).join("");
+};
 let shownList = "";          // the list as last drawn (to redraw only when it changed)
 let knownIds = null;         // ids already seen (to tell the interviewer about new ones)
 
+// Select an interview in the dropdown only if it's listed (else the placeholder, never a blank box).
+function pick(sel, ...ids) {
+  const id = ids.map((v) => (v == null ? "" : String(v))).find((v) => v && [...sel.options].some((o) => o.value === v));
+  sel.value = id || "";
+}
+
+function redrawList() {      // after typing in the search box or changing the filter (no new request)
+  const sel = $("#sessionSelect");
+  sel.innerHTML = shownList = optionsHtml(allList);
+  pick(sel, state.sid);
+}
+
 export async function loadSessions(select) {
-  const list = await api("/api/sessions");
+  const list = allList = await api("/api/sessions");
   $("#sessionSelect").innerHTML = shownList = optionsHtml(list);
   knownIds = new Set(list.map((s) => s.id));
   // the interview to show: the one asked for, else the one already open, else the last one opened here
   let last = null;
   try { last = localStorage.getItem("lastSid"); } catch {}
   if (!select && !state.sid && last && list.some((s) => String(s.id) === last)) select = last;
-  if (select) { $("#sessionSelect").value = select; openSession(select); }
-  else if (state.sid) $("#sessionSelect").value = state.sid;   // list rebuilt (rename, edit): keep the open one shown
+  if (select) { openSession(select); pick($("#sessionSelect"), select); }
+  else if (state.sid) pick($("#sessionSelect"), state.sid);    // list rebuilt (rename, edit): keep the open one shown
   else if (!list.length) showSetup(true);
-  else if (list.length) { $("#sessionSelect").value = list[0].id; openSession(list[0].id); }   // (never a blank page)
+  else if (list.length) { openSession(list[0].id); pick($("#sessionSelect"), list[0].id); }   // (never a blank page)
 }
 
 // Candidates start interviews from links while this page is open: the list is re-read every LIST_EVERY ms (and when
@@ -31,12 +63,11 @@ export async function refreshList() {
   const sel = $("#sessionSelect");
   if (document.hidden || document.activeElement === sel) return;      // not while they're picking from it
   let list;
-  try { list = await api("/api/sessions"); } catch { return; }
+  try { list = allList = await api("/api/sessions"); } catch { return; }
   const html = optionsHtml(list);
   if (html === shownList) return;
-  const keep = sel.value;
   sel.innerHTML = shownList = html;
-  sel.value = list.some((s) => String(s.id) === keep) ? keep : (state.sid || "");
+  pick(sel, state.sid);
   const fresh = knownIds ? list.filter((s) => !knownIds.has(s.id)) : [];
   knownIds = new Set(list.map((s) => s.id));
   if (fresh.length) toast(fresh.length === 1 ? `New interview: ${fresh[0].candidate_name}${fresh[0].from_link ? " (from a link)" : ""}`
@@ -46,8 +77,9 @@ setInterval(refreshList, LIST_EVERY);
 
 export async function openSession(id) {
   if (!id) return;
-  if (state.recorders.length) { toast("Stop recording before switching interviews"); $("#sessionSelect").value = state.sid; return; }
+  if (state.recorders.length) { toast("Stop recording before switching interviews"); pick($("#sessionSelect"), state.sid); return; }
   state.sid = Number(id); state.currentQ = null;
+  redrawList();                                        // (the placeholder's "open one not shown" note)
   try { localStorage.setItem("lastSid", String(id)); } catch {}
   showSetup(false); $("#workspace").classList.remove("hidden");
   $("#dl").href = $("#dlI").href = `/api/sessions/${state.sid}/report.md`;
@@ -62,6 +94,7 @@ export async function refresh() {
   state.data = await getSession(state.sid);
   renderHeader();
   renderAll();
+  renderDecision();                                   // the interviewer's call on this candidate (hiring.js)
   if (state.data.upload_job?.status === "running" && !state.uploadPoll) watchUpload(); // e.g. after a page reload
 }
 
@@ -88,6 +121,8 @@ function renderHeader() {
 
 export function wireSessions() {
   $("#sessionSelect").onchange = (e) => openSession(e.target.value);
+  $("#sessionSearch").oninput = redrawList;
+  $("#sessionFilter").onchange = redrawList;
   $("#newBtn").onclick = () => showSetup(true);
   $("#cancelSetup").onclick = () => { showSetup(false); if (state.sid) $("#workspace").classList.remove("hidden"); };
   $("#setupForm").onsubmit = async (e) => {

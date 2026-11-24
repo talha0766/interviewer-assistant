@@ -21,11 +21,12 @@ function render(links) {
     return `<div class="lk" data-id="${l.id}">
       <div class="row"><span class="title">${esc(l.role_title || "Interview")}${l.company ? ` · ${esc(l.company)}` : ""}</span>
         ${l.problem ? `<span class="off">${esc(l.problem.replace("This interview link ", "").replace(/\.$/, ""))}</span>` : ""}
-        <span class="meta">${used} · ${s.sCount || "?"} questions${s.sCoding ? " + coding" : ""}${s.sRequireCamera ? " · camera" : ""}${s.sRequireFullscreen ? " · full screen" : ""}${l.expires ? ` · until ${esc(l.expires)}` : ""} · made ${when(l.created_at)}</span></div>
+        <span class="meta">${used}${l.template ? ` · template "${esc(l.template)}"` : ""}${l.rubric?.length ? ` · rubric of ${l.rubric.length}` : ""}${l.questions?.length ? ` · ${l.questions.length} fixed` : ""} · ${s.sCount || "?"} questions${s.sCoding ? " + coding" : ""}${s.sRequireCamera ? " · camera" : ""}${s.sRequireFullscreen ? " · full screen" : ""}${l.expires ? ` · until ${esc(l.expires)}` : ""} · made ${when(l.created_at)}</span></div>
       <div class="row"><code>${esc(url)}</code>
         <button class="tiny copy" data-url="${esc(url)}">Copy link</button>
         <button class="tiny ghost toggle" data-on="${l.active ? 0 : 1}">${l.active ? "Turn off" : "Turn on"}</button>
-        <button class="tiny ghost danger del">Delete</button></div>
+        <button class="tiny ghost danger del">Delete</button>
+        ${l.uses.length ? `<a class="btn ghost tiny" href="/compare?role=${encodeURIComponent(l.role_title || "")}&company=${encodeURIComponent(l.company || "")}">Compare candidates</a>` : ""}</div>
       ${l.uses.length ? `<table><tr><th>Candidate</th><th>Email</th><th>Started</th><th>Status</th><th>Integrity</th><th></th></tr>
         ${l.uses.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email) || '<span class="hint">—</span>'}</td><td>${when(u.at)}</td>
           <td>${STATUS[u.status] || esc(u.status)}</td>
@@ -89,6 +90,69 @@ $("#list").onclick = async (e) => {
   } catch (err) { toast("⚠ " + err.message, 8000); }
 };
 
+// ---- role templates (server/routes/roles.py): a role saved once, picked to fill the form ----
+let templates = [];
+const form = () => $("#linkForm");
+const field = (name) => form().elements.namedItem(name);
+
+function renderTemplates() {
+  $("#tplSelect").innerHTML = '<option value="">— none: fill it in below —</option>' +
+    templates.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+  $("#tplList").innerHTML = templates.length ? templates.map((t) => `<div class="tp" data-id="${t.id}">
+      <span class="title">${esc(t.name)}</span>
+      <span class="meta">${esc(t.role_title || "")}${t.company ? ` · ${esc(t.company)}` : ""} ·
+        ${t.rubric?.length ? `rubric of ${t.rubric.length}` : "no rubric"} ·
+        ${t.questions?.length ? `${t.questions.length} fixed question${t.questions.length > 1 ? "s" : ""}` : "no fixed questions"}</span>
+      <button class="tiny use">Use</button> <button class="tiny ghost danger del">Delete</button></div>`).join("")
+    : '<p class="empty">No templates yet. Fill in the form and press "Save as role template".</p>';
+}
+
+async function loadTemplates() {
+  try { templates = await api("/api/roles"); renderTemplates(); } catch (e) { toast("⚠ templates: " + e.message, 8000); }
+}
+
+function useTemplate(t) {                       // fill the form from a template (settings too)
+  const set = (name, v) => { const el = field(name); if (el && v != null) el.value = v; };
+  set("role_title", t.role_title); set("company", t.company); set("job_description", t.job_description);
+  set("company_info", t.company_info); set("rubric", t.rubric_text); set("questions", t.questions_text);
+  set("template_name", t.name);
+  for (const [k, v] of Object.entries(t.settings || {})) {
+    const el = field(k);
+    if (!el || k === "facing") continue;
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v;
+  }
+  if (t.company_info) form().querySelector("details").open = true;
+  $("#tplSelect").value = String(t.id);
+  show2d();
+  $("#formMsg").textContent = `Filled in from "${t.name}". Change anything, then Create link.`;
+}
+
+$("#tplSelect").onchange = () => {
+  const t = templates.find((x) => String(x.id) === $("#tplSelect").value);
+  if (t) useTemplate(t);
+};
+
+$("#saveTpl").onclick = async () => {
+  const fd = new FormData(form());
+  if (!String(fd.get("template_name") || "").trim()) fd.set("template_name", String(fd.get("role_title") || "").trim());
+  for (const k of ["jd_files", "expires", "max_uses"]) fd.delete(k);          // (files and limits aren't part of it)
+  try {
+    const t = await api("/api/roles", { method: "POST", body: fd });
+    toast(t.replaced ? `Updated template "${t.name}".` : `Saved template "${t.name}".`);
+    await loadTemplates(); $("#tplSelect").value = String(t.id);
+  } catch (err) { toast("⚠ " + err.message, 9000); }
+};
+
+$("#tplList").onclick = async (e) => {
+  const row = e.target.closest(".tp"); if (!row) return;
+  const t = templates.find((x) => String(x.id) === row.dataset.id);
+  if (e.target.matches(".use") && t) { useTemplate(t); form().scrollIntoView({ behavior: "smooth" }); }
+  else if (e.target.matches(".del") && t && confirm(`Delete the template "${t.name}"? Links and interviews made from it keep their copy.`)) {
+    try { await api(`/api/roles/${t.id}`, { method: "DELETE" }); loadTemplates(); } catch (err) { toast("⚠ " + err.message, 8000); }
+  }
+};
+
 mockDefaults();
 refresh();
+loadTemplates();
 setInterval(refresh, 30000);     // new candidates show up by themselves

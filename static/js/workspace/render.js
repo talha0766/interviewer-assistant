@@ -67,8 +67,9 @@ export function renderHistory() {
 function qCard(q) {
   const cur = state.currentQ === q.id ? " current-q" : "";
   return `<div class="q${q.asked ? " asked" : ""}${cur}" data-id="${q.id}">
-    <div class="qhead"><span class="chip ${q.category}">${esc(q.category?.replace(/_/g, " "))}</span>
-      <span class="chip">${esc(q.skill)}</span><span class="chip diff-${q.difficulty}">${esc(q.difficulty)}</span>${q.probe ? `<span class="chip probe" title="kind of follow-up">${esc(PROBE_LABEL[q.probe] || q.probe)}</span>` : ""}${timingChip(q.timing)}${deliveryChip(q)}</div>
+    <div class="qhead">${q.from_role ? '<span class="chip role" title="asked of every candidate for this role (role template)">role template</span>'
+                                     : `<span class="chip ${q.category}">${esc(q.category?.replace(/_/g, " "))}</span>`}
+      ${q.skill ? `<span class="chip">${esc(q.skill)}</span>` : ""}${q.difficulty ? `<span class="chip diff-${q.difficulty}">${esc(q.difficulty)}</span>` : ""}${q.probe ? `<span class="chip probe" title="kind of follow-up">${esc(PROBE_LABEL[q.probe] || q.probe)}</span>` : ""}${timingChip(q.timing)}${deliveryChip(q)}</div>
     <div class="qtext">${esc(q.question)}</div>
     ${q.model_answer ? `<details><summary>model answer · key points</summary>
       <p class="model">${esc(q.model_answer)}</p>

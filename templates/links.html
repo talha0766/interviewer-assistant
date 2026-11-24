@@ -19,6 +19,8 @@
     <p class="hint">A candidate opens the link, enters their name and email, uploads their resume and takes the interview.
       They see their scores and feedback; everything else stays here.</p>
     <form id="linkForm">
+      <label class="tpl">Start from a role template
+        <select id="tplSelect"><option value="">— none: fill it in below —</option></select></label>
       <div class="grid2">
         <label>Role<input name="role_title" placeholder="e.g. Backend Engineer" maxlength="200"></label>
         <label>Company<input name="company" maxlength="200"></label>
@@ -27,6 +29,17 @@
       <label class="file">or upload it<input type="file" name="jd_files" accept="{{ accept }}" multiple></label>
       <details><summary class="hint">About the company (optional)</summary>
         <textarea name="company_info" rows="3"></textarea></details>
+      <h3>Scoring and questions <span class="hint">(optional, the same for every candidate)</span></h3>
+      <label>Rubric: what the scorecard scores, one competency per line: <i>name | what a strong answer shows | weight 1-3</i>
+        <textarea name="rubric" rows="4" placeholder="System design | Splits the system into clear parts, explains trade-offs, plans for failure | 3
+Python | Writes idiomatic, tested code and knows the standard library | 2
+Communication | Explains clearly and checks they were understood | 1"></textarea></label>
+      <p class="hint">Without a rubric, Gemini picks the competencies for each scorecard, so scores across candidates
+        are less comparable.</p>
+      <label>Questions to ask everyone first, one per line
+        <textarea name="questions" rows="3" placeholder="Tell me about a system you designed end to end.
+How do you decide when to add a cache?"></textarea></label>
+      <p class="hint">They count towards the number of questions below; the rest are generated from each resume.</p>
       <h3>Interview</h3>
       <div class="grid3">
         <label>Interviewer
@@ -67,14 +80,24 @@
         <label>Number of candidates<input name="max_uses" type="number" min="1" placeholder="no limit"></label>
       </div>
       <div class="row"><button type="submit" id="createBtn">Create link</button><span id="formMsg" class="hint"></span></div>
+      <div class="row tplsave"><input name="template_name" placeholder="Template name, e.g. Backend Engineer (senior)" maxlength="120">
+        <button type="button" id="saveTpl" class="ghost">Save as role template</button></div>
+      <p class="hint">Saves everything above except the limits, to reuse for more links or for + New interview in the
+        workspace. Saving with an existing template's name updates it.</p>
     </form>
   </section>
 
+  <section class="side">
+  <section class="card">
+    <h2>Role templates</h2>
+    <div id="tplList"><p class="empty">No templates yet. Fill in the form and press "Save as role template".</p></div>
+  </section>
   <section class="card">
     <div class="row"><h2>Links</h2>
       <label class="base">Public address (for the copied links)
         <input id="base" placeholder="https://something.trycloudflare.com"></label></div>
     <div id="list"><p class="empty">No links yet.</p></div>
+  </section>
   </section>
 </main>
 <script type="module" src="{{ url_for('static', filename='js/admin/links.js') }}"></script>

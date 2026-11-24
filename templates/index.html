@@ -10,10 +10,18 @@
 <header>
   <h1>Interview Assistant</h1>
   <select id="sessionSelect"><option value="">— select interview —</option></select>
-  <button id="newBtn" class="ghost">+ New interview</button>
-  <button id="floatBtn" class="ghost" title="Compact always-on-top window">⧉ Float overlay</button>
-  <button id="mockBtn" class="ghost" title="Practise: an AI interviewer asks this interview's questions out loud and you answer">🎙 Mock interview</button>
-  <a class="ghost btn" href="/links" title="Links candidates open to take the interview by themselves">🔗 Interview links</a>
+  <input id="sessionSearch" type="search" placeholder="Search name, role, tag…" title="filters the interview list">
+  <select id="sessionFilter" title="show only some interviews">
+    <option value="all">All interviews</option>
+    <option value="link">From links</option><option value="here">Added here</option>
+    <option value="progress">Link: in progress</option><option value="finished">Link: finished</option>
+    <option value="undecided">Not decided yet</option><option value="shortlisted">Shortlisted</option><option value="rejected">Rejected</option>
+  </select>
+  <a id="compareBtn" class="ghost btn" href="/compare" title="candidates for this role side by side">⚖ Compare</a>
+  <button id="newBtn" class="ghost">+ New</button>
+  <button id="floatBtn" class="ghost" title="Compact always-on-top window">⧉ Overlay</button>
+  <button id="mockBtn" class="ghost" title="Practise: an AI interviewer asks this interview's questions out loud and you answer">🎙 Mock</button>
+  <a class="ghost btn" href="/links" title="Links candidates open to take the interview by themselves">🔗 Links</a>
   <span id="toast"></span>
   <a class="ghost btn" href="/logout" style="margin-left:auto">Log out</a>
 </header>
@@ -22,6 +30,8 @@
 <section id="setup" class="card hidden">
   <h2>New interview</h2>
   <form id="setupForm">
+    <label>Role template <span class="hint">(optional: fills in the role, and adds its rubric and must-ask questions)</span>
+      <select name="role_id" id="setupTpl"><option value="">— none —</option></select></label>
     <div class="grid2">
       <label>Company<input name="company" placeholder="Acme Corp"></label>
       <label>Role title<input name="role_title" placeholder="Senior Backend Engineer"></label>
@@ -87,6 +97,7 @@
   <!-- middle: transcript -->
   <section class="col card">
     <h3 id="candTitle"></h3>
+    <div id="decisionBar" class="decision"></div>
     <details id="docsBox"><summary id="docsSummary">📎 Documents</summary>
       <div id="typedList"></div>
       <div id="docList"></div>
@@ -141,7 +152,9 @@
       <a id="dlI" class="ghost btn" href="#">Download report</a></div><div id="integrity"></div></div>
     <div data-pane="s" class="hidden"><div class="row"><button id="genS" class="ghost">Analyze skills</button></div><div id="skills"></div></div>
     <div data-pane="e" class="hidden">
-      <div class="row"><button id="genE">Evaluate &amp; score</button><a id="dl" class="ghost btn" href="#">Download report</a></div>
+      <div class="row"><button id="finishBtn" title="notes, coverage, scorecard and summary brought up to date, then the report downloaded">✓ Finish &amp; build report</button>
+        <button id="genE" class="ghost">Evaluate &amp; score</button><a id="dl" class="ghost btn" href="#">Download report</a></div>
+      <div id="finishLog" class="finish hidden"></div>
       <div id="scorecard"></div>
     </div>
     <div data-pane="m" class="hidden">

@@ -3,6 +3,8 @@
 //   sessions.js   interviews + documents       questions.js questions, follow-ups, AI buttons, speaker fixes
 //   recording.js  live recording + uploads     screen.js    screen-capture code review
 //   windows.js    overlay + mock interview tab
+//   hiring.js     your decision, rating, tags; ⚖ Compare; role templates in + New interview
+//   finish.js     ✓ Finish & build report
 import { toast } from "../common/dom.js";
 import { loadSessions, openSession, refresh, refreshList, wireSessions } from "./sessions.js";
 import { state } from "./state.js";
@@ -10,6 +12,8 @@ import { wireQuestions } from "./questions.js";
 import { wireRecording } from "./recording.js";
 import { wireScreen } from "./screen.js";
 import { wireWindows } from "./windows.js";
+import { wireHiring } from "./hiring.js";
+import { wireFinish } from "./finish.js";
 
 // tabs: a .tabs row of button[data-tab] switches the [data-pane] siblings in the same column
 document.querySelectorAll(".tabs").forEach((tabs) => {
@@ -20,7 +24,7 @@ document.querySelectorAll(".tabs").forEach((tabs) => {
   });
 });
 
-wireSessions(); wireQuestions(); wireRecording(); wireScreen(); wireWindows();
+wireSessions(); wireQuestions(); wireRecording(); wireScreen(); wireWindows(); wireHiring(); wireFinish();
 
 // evidence links (📍): scroll the transcript to the lines a grade / score / summary point is based on and flash them
 document.addEventListener("click", (e) => {

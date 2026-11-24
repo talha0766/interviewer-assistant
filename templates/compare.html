@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare candidates · Interview Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='compare.css') }}">
+</head>
+<body>
+<header>
+  <h1>Compare candidates</h1>
+  <a class="ghost btn" href="/">← Workspace</a>
+  <a class="ghost btn" href="/links">🔗 Interview links</a>
+  <span id="toast"></span>
+  <a class="ghost btn" href="/logout" style="margin-left:auto">Log out</a>
+</header>
+<main class="compare">
+  <section class="card">
+    <div class="row controls">
+      <label>Role <select id="role"></select></label>
+      <label>Show <select id="show">
+        <option value="all">everyone</option><option value="open">not rejected</option>
+        <option value="shortlisted">shortlisted</option><option value="new">not decided yet</option><option value="rejected">rejected</option>
+      </select></label>
+      <span id="count" class="hint"></span>
+    </div>
+    <div id="rubric" class="hint"></div>
+    <div class="scroll"><table id="grid"></table></div>
+    <p class="hint">Click a column heading to sort. The best score in each column is bold. Decision and rating are
+      yours (saved as you change them) and never shown to candidates. Integrity flags are things to look at, not
+      proof: open the interview's Integrity tab for the details. Scores are only comparable when the interviews used
+      the same rubric (a role template).</p>
+  </section>
+</main>
+<script type="module" src="{{ url_for('static', filename='js/admin/compare.js') }}"></script>
+</body>
+</html>

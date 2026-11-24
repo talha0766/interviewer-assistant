@@ -6,7 +6,7 @@ from flask import Blueprint, abort, g, make_response, redirect, render_template,
 
 from .. import config, db, voice
 from ..extract import guess_name
-from ..services import access, prepare
+from ..services import access, prepare, roles
 from .common import need_session, read_files
 
 bp = Blueprint("candidate", __name__)
@@ -40,7 +40,10 @@ def link(token):
         return render_template("candidate_start.html", link=lk, accept=config.UPLOAD_ACCEPT, error=error, form=f), 400
     filename, text = resumes[0]
     sid, cand = access.start_candidate(lk, name or guess_name(filename, text), email, filename, text)
-    prepare.start(sid, int((lk.get("settings") or {}).get("sCount") or 8))   # questions ready by the time they press Start
+    fixed = roles.apply(sid, lk)                     # the role template's rubric and must-ask questions, if any
+    more = int((lk.get("settings") or {}).get("sCount") or 8) - fixed
+    if more > 0:
+        prepare.start(sid, more)                     # the rest generated, ready by the time they press Start
     print(f"[candidate] {name} started interview {sid} from link {lk['id']} ({lk.get('role_title', '')})", flush=True)
     return _cookie(redirect(f"/interview/{sid}"), cand)
 

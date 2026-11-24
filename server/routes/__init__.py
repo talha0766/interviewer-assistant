@@ -11,10 +11,12 @@
     integrity   the candidate's camera link, flags from the meeting video and that camera
     admin       sign in / out, interview links (admin side)
     candidate   a candidate's link -> details + resume -> interview -> their results
+    roles       role templates: a job's setup, rubric and fixed questions, reused
+    compare     hiring decisions, and candidates for a role side by side
 """
-from . import admin, analysis, bot, candidate, integrity, mock, pages, questions, sessions, transcript, voice
+from . import admin, analysis, bot, candidate, compare, integrity, mock, pages, questions, roles, sessions, transcript, voice
 
-BLUEPRINTS = [pages.bp, sessions.bp, questions.bp, transcript.bp, analysis.bp, mock.bp, bot.bp, voice.bp, integrity.bp, admin.bp, candidate.bp]
+BLUEPRINTS = [pages.bp, sessions.bp, questions.bp, transcript.bp, analysis.bp, mock.bp, bot.bp, voice.bp, integrity.bp, admin.bp, candidate.bp, roles.bp, compare.bp]
 
 
 def register(app):

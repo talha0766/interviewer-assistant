@@ -17,3 +17,10 @@ header .logout { margin-left: auto; }
 .lk table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 6px; }
 .lk td, .lk th { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--line); }
 .links .only2d { display: none; } .links.is2d .only2d { display: block; } .links.is2d .only3d { display: none; }
+
+/* role templates (js/admin/links.js) */
+.links .side { display: grid; gap: 16px; align-content: start; }
+.links .tpl { background: #f4f6fb; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.links .tplsave { margin-top: 10px; gap: 8px; } .links .tplsave input { flex: 1; }
+.tp { border-top: 1px solid var(--line); padding: 8px 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tp .title { font-weight: 600; } .tp .meta { color: var(--mute); font-size: 12.5px; flex: 1; }

@@ -3,7 +3,8 @@ from flask import Blueprint, jsonify, request
 
 from .. import db
 from ..extract import guess_name
-from ..services import delivery, history, notes, rounds, timing
+from ..services import delivery, history, notes, roles, rounds, timing
+from . import compare
 from .common import body, need_session, read_files
 
 bp = Blueprint("sessions", __name__, url_prefix="/api")
@@ -36,9 +37,12 @@ def create_sessions():
                                      candidate_name=f.get("candidate_name") or "Candidate"))
     if not ids:
         return jsonify({"error": "Add at least one resume (upload or paste).", "warnings": warnings}), 400
+    role = db.get_role(int(f["role_id"])) if f.get("role_id", "").isdigit() else None   # a role template picked
     for sid in ids:
         for kind, (filename, text) in shared:
             db.add_document(sid, kind, filename, text)
+        if role:
+            roles.apply(sid, role)                   # its rubric and must-ask questions
     return jsonify({"session_ids": ids, "warnings": warnings})
 
 
@@ -51,6 +55,9 @@ def sessions():
         s["from_link"] = bool(c)
         if c:
             s["status"] = c.get("status", "")
+        d = compare.decision(s["id"])                # the interviewer's call, for the list's filter
+        s["decision"], s["rating"], s["tags"] = d["status"], d["rating"], d["tags"]
+        s["score"] = (db.get_artifact(s["id"], "scorecard") or {}).get("overall_score")
     return jsonify(out)
 
 
@@ -74,6 +81,8 @@ def session_state(sid):
         "coverage": db.get_artifact(sid, "coverage"),
         "requirements": (db.get_artifact(sid, "requirements") or {}).get("items"),
         "summary": db.get_artifact(sid, "summary"),
+        "decision": compare.decision(sid),                 # the interviewer's own call (status, rating, tags, note)
+        "rubric": db.get_artifact(sid, "rubric"),          # from a role template: what the scorecard scores
         "delivery": delivery.session_summary(questions),   # mock interviews: pace, fillers, pauses overall
         "history": history.options(sid),
         "rounds": [{"at": r["at"], "score": r["scorecard"].get("overall_score"), "recommendation": r["scorecard"].get("recommendation"),
