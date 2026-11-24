@@ -75,6 +75,8 @@ def refresh_soon(sid):
     def run():
         try:
             refresh(sid, wait=False)
+        except ai.GeminiBusy as e:               # busy: the coverage stays as it was; one line, not a traceback
+            print(f"[coverage {sid}] not updated this time: {str(e).split(':')[0]}", flush=True)
         except Exception:
             traceback.print_exc()
     threading.Thread(target=run, daemon=True).start()
@@ -86,5 +88,3 @@ def untested(sid, limit=4):
     todo = [i for i in items if i["status"] != "tested"]
     todo.sort(key=lambda i: (i.get("importance") != "must", i["status"] == "mentioned"))
     return [i["requirement"] for i in todo[:limit]]
-
-

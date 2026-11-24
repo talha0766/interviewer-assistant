@@ -59,9 +59,14 @@ export async function loadSessions(select) {
 // Candidates start interviews from links while this page is open: the list is re-read every LIST_EVERY ms (and when
 // the tab comes back into view), so new ones and status changes (started -> finished) show without a reload.
 const LIST_EVERY = 15000;
+// Not while the dropdown is open (redrawing it would close it under the mouse). A page can't see whether a
+// dropdown is open, and Chrome leaves the focus on it after a pick, so "picking" = a click or key on it in the last
+// PICK_MS, ended by choosing or clicking away (then the list catches up at once).
+const PICK_MS = 8000;
+let pickingUntil = 0;
 export async function refreshList() {
   const sel = $("#sessionSelect");
-  if (document.hidden || document.activeElement === sel) return;      // not while they're picking from it
+  if (document.hidden || Date.now() < pickingUntil) return;
   let list;
   try { list = allList = await api("/api/sessions"); } catch { return; }
   const html = optionsHtml(list);
@@ -120,7 +125,13 @@ function renderHeader() {
 }
 
 export function wireSessions() {
-  $("#sessionSelect").onchange = (e) => openSession(e.target.value);
+  const sel = $("#sessionSelect");
+  const picking = () => { pickingUntil = Date.now() + PICK_MS; };
+  const picked = () => { pickingUntil = 0; setTimeout(refreshList, 300); };
+  sel.addEventListener("mousedown", picking);
+  sel.addEventListener("keydown", picking);
+  sel.addEventListener("blur", picked);
+  sel.onchange = (e) => { picked(); openSession(e.target.value); };
   $("#sessionSearch").oninput = redrawList;
   $("#sessionFilter").onchange = redrawList;
   $("#newBtn").onclick = () => showSetup(true);

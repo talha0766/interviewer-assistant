@@ -388,6 +388,8 @@ async function wrapUp() {
 
 async function wrapUpInner() {
   show(["doneBtn", "repeatBtn", "skipBtn", "nextRow"], false);
+  showProblem(null);                                   // the coding problem is over: off the screen, interviewer full size
+  $("#typed").value = "";
   $("#feedback").classList.remove("hidden");
   if (!S.answered) {                                   // nothing could be scored: still end like a person would
     if (!S.stop) await say("That's all for today. Thanks for your time.");
