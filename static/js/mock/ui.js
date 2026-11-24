@@ -5,7 +5,11 @@ import { cfg } from "./settings.js";
 import { S, SID } from "./state.js";
 
 export const setStatus = (s) => ($("#status").textContent = s);
-export const caption = (s) => ($("#caption").textContent = cfg().captions ? s : "");
+export const caption = (s) => {
+  const el = $("#caption");
+  el.textContent = cfg().captions ? s : "";
+  el.scrollTop = el.scrollHeight;          // a caption longer than its box: the sentence being said stays in view
+};
 
 export const mainQueue = () => S.data.questions.filter((q) => q.kind === "generated" && !q.asked);
 export const allMain = () => S.data.questions.filter((q) => q.kind === "generated");

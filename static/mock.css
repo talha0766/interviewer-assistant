@@ -19,7 +19,11 @@ kbd { font:11px ui-monospace, monospace; padding:0 4px; border:1px solid #ffffff
 .fb p { margin:4px 0; }
 .final .verdict { margin:6px 0; }
 .stage.coding #avatar { max-width:150px; }  /* coding: small avatar, room for the problem and the code */
-.stage.coding .caption { display:none; }  /* the full problem is on screen instead */
+/* coding: the problem is on screen, but follow-up questions about the code are only spoken, so captions stay:
+   smaller, about 3 lines, scrolling if longer, and taking no room while nothing is being said */
+.stage.coding .caption { font-size:14px; min-height:0; max-height:4.4em; overflow-y:auto; flex-shrink:0; }
+.stage.coding .caption:empty { display:none; }
+.stage.coding .problem { flex-shrink:1; min-height:6em; }  /* gives the caption its room (it scrolls anyway) */
 .problem { flex-shrink:0; width:100%; max-width:680px; max-height:34vh; overflow:auto; margin:0; padding:10px 12px; background:#f6f8fc;
   border:1px solid var(--line); border-radius:8px; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; }
 .typed { flex-shrink:0; width:100%; max-width:680px; }
@@ -112,6 +116,9 @@ body.camview .stage.coding #avatar, body.camview .stage.coding #avatar.three { w
 body.camview .stage.coding #avatar:not(.three) > * { height: auto; width: 26vw; }
 body.camview .stage.coding .problem { display: block !important; max-width: none; max-height: 92vh; flex: 1;
   font-size: clamp(14px, 1.6vw, 22px); background: #fff; color: #111; border-radius: 8px; }
+/* its caption: under the interviewer on the left, clear of the problem */
+body.camview .stage.coding .caption { left: 2vw; width: 28vw; transform: none; bottom: 3vh; max-height: 18vh;
+  font-size: clamp(13px, 1.2vw, 20px); }
 
 /* ---- interviewer controls window (meeting mode) ---- */
 body.controls-page { background: #f7f8fb; }
@@ -191,6 +198,7 @@ body.candidate #avatar.three { flex: none; aspect-ratio: 16 / 9; height: auto; m
   width: min(100%, 1280px, max(240px, (100vh - var(--cand-room)) * 16 / 9)); }
 /* captions: a fixed box (3 lines); a longer question scrolls inside it instead of pushing everything down */
 body.candidate .caption { flex: none; height: 4.3em; min-height: 0; max-width: 900px; width: 100%; overflow-y: auto; }
+body.candidate .stage.coding .caption { height: auto; max-height: 4.4em; }
 body.candidate .selfview { bottom: 12px; right: 16px; }
 body.candidate .typed { max-width: min(680px, calc(100% - 360px)); }   /* (room for the camera in the corner) */
 /* a short window: a smaller answer box, so it all still fits */
