@@ -132,3 +132,18 @@ header { flex-wrap: wrap; row-gap: 8px; }
 .clips .clip { display: inline-flex; align-items: center; gap: 6px; }
 .clips audio { height: 30px; max-width: 260px; }
 .warmline { margin: 4px 0 8px; }
+
+/* integrity table: the check question's verdict */
+.ck { font-size: 12px; padding: 1px 6px; border-radius: 9px; white-space: nowrap; }
+.ck-ok { background: #e7f6ec; color: #17663a; } .ck-warn { background: #fff4dc; color: #8a5a00; } .ck-bad { background: #fde8e8; color: #a12424; }
+
+/* claims tracker (workspace Claims tab): same card as coverage, coloured by status */
+.claim.c-supported { border-color: #2e9d57; } .claim.c-supported .dot { background: #2e9d57; }
+.claim.c-vague { border-color: #e0a800; } .claim.c-vague .dot { background: #e0a800; }
+.claim.c-contradicted { border-color: #d24b4b; background: #fff6f6; } .claim.c-contradicted .dot { background: #d24b4b; }
+.claim.c-unchecked { border-color: #9aa3ad; } .claim.c-unchecked .dot { background: #9aa3ad; }
+.claim .chip { margin: 0 4px; }
+/* integrity: answers table, the reason on its own full-width line under each answer */
+.ig-answers tr.main td { border-bottom: none; }
+.ig-answers tr.why td { font-size: 12px; color: var(--muted, #667); padding-top: 0; padding-bottom: 6px; }
+.ig-answers td:first-child { min-width: 9em; }

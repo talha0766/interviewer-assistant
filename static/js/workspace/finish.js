@@ -1,6 +1,6 @@
 // "✓ Finish & build report": everything an interview's report needs, brought up to date in one go, then the report
 // downloaded. Each step shows ✓ / ✗ as it goes; a failed step doesn't stop the others (the scorecard and summary
-// still use whatever notes and coverage there are).
+// still use whatever notes, coverage and claims there are).
 import { api } from "../common/api.js";
 import { $, esc } from "../common/dom.js";
 import { refresh } from "./sessions.js";
@@ -9,6 +9,7 @@ import { state } from "./state.js";
 const STEPS = [
   ["notes", "Notes"],
   ["coverage", "Coverage"],
+  ["claims", "Claims"],                  // before the scorecard, so it weighs them
   ["evaluate", "Scorecard"],
   ["summary", "Summary"],
 ];

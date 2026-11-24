@@ -186,14 +186,25 @@ def answers_report(rec):
         verdict = ("likely" if top >= AI_LIKELY or a.get("flag") == "outside_help" else
                    "possible" if top >= AI_POSSIBLE or a.get("flag") == "pasted_answer" else "unlikely")
         why = "; ".join(filter(None, [a.get("browser"), a.get("note")]))
+        chk = a.get("check_result") or {}
+        if chk.get("verdict") == "not_explained":       # asked about their own answer and couldn't explain it
+            verdict = "likely"
         out.append({"question": a.get("question", ""), "ai_like": ai_like if "ai_like" in a else None,
                     "reading": reading if "reading" in a else None, "typed": a.get("typed"), "verdict": verdict,
-                    "why": why[:300]})
+                    "why": why[:300], "is_check": bool(a.get("is_check")),
+                    "check": ({"verdict": chk.get("verdict"), "label": chk.get("label"), "score": chk.get("score"),
+                               "question": chk.get("question", ""), "note": chk.get("note", "")} if chk else None)})
     n_l, n_p = sum(x["verdict"] == "likely" for x in out), sum(x["verdict"] == "possible" for x in out)
     line = (f"{n_l} answer{'s' if n_l != 1 else ''} likely" if n_l else "") + (" and " if n_l and n_p else "") + \
            (f"{n_p} possibly" if n_p else "")
-    return out, (f"AI-written or read-out answers: {line}, of {len(out)}." if line else
-                 (f"No sign of AI-written or read-out answers in {len(out)} answer{'s' if len(out) != 1 else ''}." if out else ""))
+    checked = [x["check"] for x in out if x["check"]]
+    chk_line = (" Asked about their own answer " + str(len(checked)) + " time" + ("s" if len(checked) != 1 else "") + ": "
+                + ", ".join(f"{sum(c['verdict'] == v for c in checked)} {lbl}" for v, lbl in
+                            (("explained", "explained it"), ("partly", "partly"), ("not_explained", "couldn't explain it"))
+                            if any(c["verdict"] == v for c in checked)) + ".") if checked else ""
+    return out, ((f"AI-written or read-out answers: {line}, of {len(out)}." if line else
+                  (f"No sign of AI-written or read-out answers in {len(out)} answer{'s' if len(out) != 1 else ''}." if out else ""))
+                 + chk_line)
 
 
 def summary(sid):
@@ -232,9 +243,10 @@ def markdown(sid):
                       "browser": "the candidate's browser", "answer": "the answers in the browser"}.get(s, s)
                      for s in srcs) + "."]
     if answers:
-        L += ["", f"**{answers_line}**", "", "| Answer to | AI-like | Read out | | Why |", "|---|---|---|---|---|"]
-        L += [f"| {a['question']}… | {'' if a['ai_like'] is None else str(a['ai_like']) + '%'} | "
-              f"{'' if a['reading'] is None else str(a['reading']) + '%'} | {a['verdict']} | {a['why']} |" for a in answers]
+        L += ["", f"**{answers_line}**", "", "| Answer to | AI-like | Read out | | Asked about it | Why |", "|---|---|---|---|---|---|"]
+        L += [f"| {'(check) ' if a.get('is_check') else ''}{a['question']}… | {'' if a['ai_like'] is None else str(a['ai_like']) + '%'} | "
+              f"{'' if a['reading'] is None else str(a['reading']) + '%'} | {a['verdict']} | "
+              f"{(a['check']['label'] + ' (' + str(a['check']['score']) + '/5)') if a.get('check') else ''} | {a['why']} |" for a in answers]
         L.append("")
     c = counts(ev)
     L += [f"- {LABEL.get(k, k)}: {n}" for k, n in sorted(c.items(), key=lambda x: -x[1])]

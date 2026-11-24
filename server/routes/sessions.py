@@ -85,6 +85,7 @@ def session_state(sid):
         "decision": compare.decision(sid),                 # the interviewer's own call (status, rating, tags, note)
         "rubric": db.get_artifact(sid, "rubric"),          # from a role template: what the scorecard scores
         "warmup": db.get_artifact(sid, "warmup"),          # the unscored warm-up: did the microphone work
+        "claims": db.get_artifact(sid, "claims"),          # the claims tracker (services/claims.py)
         "delivery": delivery.session_summary(questions),   # mock interviews: pace, fillers, pauses overall
         "history": history.options(sid),
         "rounds": [{"at": r["at"], "score": r["scorecard"].get("overall_score"), "recommendation": r["scorecard"].get("recommendation"),

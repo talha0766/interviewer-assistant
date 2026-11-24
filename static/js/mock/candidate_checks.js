@@ -141,6 +141,11 @@ export function wireCandidateChecks() {
   });
   document.addEventListener("paste", (e) => {
     const text = e.clipboardData?.getData("text") || "";
+    if (e.defaultPrevented) {          // refused (the check question: flow.js): an attempt, nothing went in
+      browserEvents.push({ kind: "pasted", at: now(), dur: 0,
+                           detail: `tried to paste ${text.length} characters into ${where(e.target)} where pasting is off, ${during()}` });
+      return;
+    }
     if (S.running && where(e.target) === "their answer box") { per.pasted += text.length; per.pastes++; }
     browserEvents.push({ kind: "pasted", at: now(), dur: 0, detail: `${text.length} characters into ${where(e.target)}, ${during()}` });
   });

@@ -44,10 +44,8 @@ INTEGRITY_STEP = (
     "- ai_like: " + AI_LIKE_RULE + "\n"
     "{model}"
     "Only judge this reply: this clip and anything typed with it.\n"
-    "If reading or ai_like is 50 or more and you fill evaluation, make suggested_followup a specificity probe built on "
-    "what they just said: ask for a detail only someone who really did it would know (a number they measured, what "
-    "broke first and how they found it, an alternative they rejected and why, who else was involved), so a scripted "
-    "answer can't cover it."
+    "Keep suggested_followup a normal follow-up even if reading or ai_like is high: the evaluation's check_question "
+    "is what tests whether the answer is really theirs."
 )
 
 

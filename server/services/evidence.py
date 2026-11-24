@@ -4,7 +4,7 @@ delivery numbers. No Gemini call of its own (coverage is refreshed if it is behi
 import traceback
 
 from .. import db
-from . import coverage, delivery, integrity
+from . import claims, coverage, delivery, integrity
 
 MAX_INTEGRITY_CHARS = 3500
 
@@ -25,6 +25,11 @@ def _answers(sid, since):
         pcts = ", ".join(f"{n} {a[k]}%" for k, n in (("ai_like", "AI-like"), ("reading", "read out")) if a.get(k) is not None)
         flag = (f" · integrity: {a['verdict']} AI-written/read out" + (f" ({pcts})" if pcts else "")
                 + (f", {a['why'][:120]}" if a.get("why") else "")) if a.get("verdict") in ("likely", "possible") else ""
+        if a.get("check"):                               # asked about their own answer: could they explain it?
+            flag += (f" · asked to explain part of this answer: {a['check']['label']} ({a['check']['score']}/5)"
+                     + (f", {a['check']['note'][:120]}" if a['check'].get("note") else ""))
+        if q.get("check"):
+            text = "(check question) " + text
         out.append(f"- \"{text}\": {ev.get('score', '?')}/5 {ev.get('verdict') or ev.get('status', '')}"
                    + (" (typed)" if att.get("typed") and not att.get("answer") else "")
                    + (f" · {ev['summary'][:200]}" if ev.get("summary") else "")
@@ -52,6 +57,9 @@ def for_scorecard(sid, since=None):
         c = _coverage(sid)
         if c:
             parts.append("JOB REQUIREMENT COVERAGE:\n" + "\n".join(c))
+        cl = claims.for_scorecard(sid)
+        if cl:
+            parts.append("CLAIMS TRACKER (the candidate's claims and whether the interview backed them up):\n" + cl)
         ig = "\n".join(integrity.markdown(sid)).strip()
         if ig:
             parts.append("INTEGRITY CHECKS (flags for review, not verdicts):\n" + ig[:MAX_INTEGRITY_CHARS])

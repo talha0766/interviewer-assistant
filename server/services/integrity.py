@@ -110,8 +110,24 @@ def note_answer(sid, a):
     if not rec.get("t0"):
         return
     a = {**a, "at": time.time()}
+    old = next((x for x in rec.get("answers") or [] if x.get("qid") == a.get("qid")), None)
+    if old and old.get("check_result") and "check_result" not in a:   # the typed AI check can land after the
+        a["check_result"] = old["check_result"]                          # check question's verdict: keep it
     rec["answers"] = [x for x in rec.get("answers") or [] if x.get("qid") != a.get("qid")] + [a]
     db.set_artifact(sid, "integrity", rec)
+
+
+@_locked
+def note_check(sid, qid, result):
+    """The check question on answer qid was answered: {verdict: explained | partly | not_explained, label, score,
+    question, why, note} goes on that answer's row (answers_report shows it)."""
+    rec = _rec(sid)
+    for a in rec.get("answers") or []:
+        if a.get("qid") == qid:
+            a["check_result"] = result
+            db.set_artifact(sid, "integrity", rec)
+            return True
+    return False
 
 
 PHONE_SEEN_PRINT = 0.3              # phone scores from this up are printed (the flag needs 0.5 twice in a row)

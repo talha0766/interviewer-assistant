@@ -277,18 +277,36 @@ function reactTo(ev) {
 }
 
 // Asks one question, takes answers (retries included), then any follow-ups, recursively.
-async function askThread(q, lead, depth) {
+// The check question: when an answer looks pasted in or read out, the server sends one question about what they
+// submitted (res.check). It's asked right after, whatever the follow-up setting (it isn't one of them), with pasting
+// off for its answer, and gets no follow-ups of its own; then the normal follow-ups carry on.
+async function askCheck(stored, chk, depth) {
+  S.noPaste = true;
+  try { await askThread({ question: chk.question, parent_id: stored.id, check: true }, chk.lead || "", depth, true); }
+  finally { S.noPaste = false; }
+}
+const noPaste = (e) => {
+  if (!S.noPaste || e.target?.id !== "typed") return;
+  e.preventDefault();
+  toast("Please answer this one in your own words: pasting is off for this question.", 5000);
+};
+document.addEventListener("paste", noPaste, true);
+document.addEventListener("drop", noPaste, true);
+
+async function askThread(q, lead, depth, check = false) {
   const local = q.spoken || q.question;            // coding problems have a short spoken intro; full text is on screen
   let stored;
   try {   // (a candidate's page doesn't have the text of a question until it's asked: the server adds the lead then)
     stored = await api(`/api/mock/${SID}/ask`, { json: q.id ? { question_id: q.id, t: clock(), spoken: local ? lead + local : "", lead }
                                                             : { question: q.question, parent_id: q.parent_id, model_answer: q.model_answer,
-                                                                key_points: q.key_points, t: clock(), spoken: lead + local } });
+                                                                key_points: q.key_points, t: clock(), spoken: lead + local,
+                                                                ...(check ? { check: true } : {}) } });
   } catch (e) { toast("⚠ " + e.message, 8000); return; }
   const spoken = lead + (stored.spoken || stored.question);
-  if (!depth) { S.n++; $("#typed").value = ""; showProblem(stored.coding ? stored : null); }  // follow-ups keep code + problem
+  if (check) $("#typed").value = "";                // a check: a fresh answer (a coding problem stays on screen)
+  else if (!depth) { S.n++; $("#typed").value = ""; showProblem(stored.coding ? stored : null); }  // follow-ups keep code + problem
   await say(spoken);
-  let ev = null, errors = 0, nudges = 0, patient = false, fuLead;
+  let ev = null, errors = 0, nudges = 0, patient = false, fuLead, chk = null;
   while (!S.stop) {
     const r = await listen(problemShown(), { patient });  // coding problem (or its follow-up) on screen
     patient = false;
@@ -322,7 +340,7 @@ async function askThread(q, lead, depth) {
     try {
       // Gemini busy (503): the answer is kept and sent again after a pause, rather than asking for it again
       for (let busy = 0; ; busy++) {
-        try { res = await submitAnswer(stored, r, false, depth); break; }
+        try { res = await submitAnswer(stored, r, false, check ? 99 : depth); break; }   // (a check: no follow-up)
         catch (e) {
           // busy, rate-limited, timed out, or the connection dropped (no status): the same answer, after a pause
           if (![undefined, 429, 502, 503, 504].includes(e.status) || busy >= 3 || S.stop) throw e;
@@ -354,7 +372,7 @@ async function askThread(q, lead, depth) {
       await say(pick(["Thank you. Let's keep going.", "Thanks, that's noted. Let's move on."]));
       return;
     }
-    S.answered++; ev = res.evaluation; fuLead = res.followup_lead;
+    S.answered++; ev = res.evaluation; fuLead = res.followup_lead; chk = res.check || null;
     showFeedback(stored, res, depth);
     if (res.turn?.kind === "skip") {                   // skipped: recorded as not answered; no follow-ups or retries
       if (res.turn.clear_typed) $("#typed").value = "";
@@ -371,6 +389,8 @@ async function askThread(q, lead, depth) {
     }
     break;
   }
+  if (check) return;                                   // a check question gets no follow-ups of its own
+  if (chk && !S.stop) await askCheck(stored, chk, depth);   // outside the follow-up count
   if (ev?.status === "not_answered" && depth === 0) return "unanswered";
   const fu = (ev?.suggested_followup || "").trim();
   if (!S.stop && depth < cfg().follow && fu && ev.status !== "not_answered")

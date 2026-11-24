@@ -15,13 +15,17 @@ export async function renderIntegrity(el, sid) {
   let d;
   try { const r = await fetch(`/api/integrity/${sid}/summary`); if (!r.ok) throw new Error(r.statusText); d = await r.json(); }
   catch { el.innerHTML = '<p class="empty">Couldn\'t load the integrity checks.</p>'; return; }
+  // asked about their own answer (the check question): could they explain it?
+  const CK = { explained: "ok", partly: "warn", not_explained: "bad" };
+  const checkCell = (c) => c ? `<span class="ck ck-${CK[c.verdict] || ""}" title="${esc(c.question + (c.note ? "\n\n" + c.note : ""))}">${esc(c.label)} (${c.score}/5)</span>` : "";
   if (!d.timeline.length && !d.counts.length && !d.snapshots.length && !(d.answers || []).length) { el.innerHTML = EMPTY; return; }
   const V = { likely: '<b class="off">likely</b>', possible: "<b>possible</b>", unlikely: '<span class="hint">unlikely</span>' };
   const pc = (x) => (x === null || x === undefined ? "" : x + "%");
   const answers = (d.answers || []).length ? `<h4>AI-written or read-out answers</h4><p><b>${esc(d.answers_line)}</b></p>
-    <table class="ig-table"><tr><th>Answer to</th><th>AI-like</th><th>Read out</th><th></th><th>Why</th></tr>
-      ${d.answers.map((a) => `<tr><td>${esc(a.question)}…${a.typed ? " <span class=\"hint\">(typed)</span>" : ""}</td>
-        <td>${pc(a.ai_like)}</td><td>${pc(a.reading)}</td><td>${V[a.verdict] || ""}</td><td>${esc(a.why)}</td></tr>`).join("")}</table>
+    <table class="ig-table ig-answers"><tr><th>Answer to</th><th>AI-like</th><th>Read out</th><th></th><th>Asked about it</th></tr>
+      ${d.answers.map((a) => `<tr class="main"><td>${a.is_check ? "<span class=\"hint\">(check)</span> " : ""}${esc(a.question)}…${a.typed ? " <span class=\"hint\">(typed)</span>" : ""}</td>
+        <td>${pc(a.ai_like)}</td><td>${pc(a.reading)}</td><td>${V[a.verdict] || ""}</td><td>${checkCell(a.check)}</td></tr>
+        ${a.why ? `<tr class="why"><td colspan="5">${esc(a.why)}</td></tr>` : ""}`).join("")}</table>
     <p class="hint">From Gemini listening to each answer (how scripted or AI-phrased it sounds, compared with an
       AI-written answer to the same question) and what the browser saw while it was given (copying the question,
       leaving the page, pasting). Likely = 60% or more, or the question copied and an answer pasted back.</p>` : "";

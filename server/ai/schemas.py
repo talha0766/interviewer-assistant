@@ -48,11 +48,18 @@ ANSWER_EVAL = {
                  "depth_signals", "suggested_followup", "followup_model_answer", "followup_key_points", "evidence_ids"],
 }
 
-# Mock interview: same grade plus coaching for the person practising.
+# A question checking the candidate understands what they submitted (asked when the answer looks pasted or read out)
+CHECK_QUESTION = {
+    "type": "object",
+    "properties": {"quote": STR, "question": STR, "look_for": STR},
+    "required": ["quote", "question", "look_for"],
+}
+
+# Mock interview: same grade plus coaching for the person practising, and the check question.
 ANSWER_EVAL_PRACTICE = {
     **ANSWER_EVAL,
-    "properties": {**ANSWER_EVAL["properties"], "coaching": STRS, "better_answer": STR},
-    "required": ANSWER_EVAL["required"] + ["coaching", "better_answer"],
+    "properties": {**ANSWER_EVAL["properties"], "coaching": STRS, "better_answer": STR, "check_question": CHECK_QUESTION},
+    "required": ANSWER_EVAL["required"] + ["coaching", "better_answer", "check_question"],
 }
 
 

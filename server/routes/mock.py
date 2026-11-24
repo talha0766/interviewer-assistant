@@ -29,10 +29,15 @@ def ask(sid):
             return jsonify({"error": "no question"}), 400
         parent = own_question(sid, b.get("parent_id")) if b.get("parent_id") else None
         model, points = b.get("model_answer") or "", b.get("key_points") or []
-        if not model and g.get("cand_sid") == sid:      # a candidate's page never receives model answers
+        chk = ((parent or {}).get("evaluation") or {}).get("check") if b.get("check") else None
+        if chk:                                         # the check question: graded on whether they explain their answer
+            model, points = chk.get("look_for") or "", []
+        elif not model and g.get("cand_sid") == sid:    # a candidate's page never receives model answers
             model, points = access.followup_answer_for(sid, text)
-        qid = db.add_questions(sid, "followup", [mock.followup_question(
-            text, parent, model[:4000], [str(k)[:300] for k in points][:8])])[0]
+        fq = mock.followup_question(text, parent, model[:4000], [str(k)[:300] for k in points][:8])
+        if chk:
+            fq.update(check=True, category="check", check_reason=chk.get("why", ""), check_quote=chk.get("quote", ""))
+        qid = db.add_questions(sid, "followup", [fq])[0]
     db.mark_asked(qid, True)
     q = db.get_question(qid)
     if "asked_at" not in q:

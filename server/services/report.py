@@ -53,6 +53,8 @@ def markdown(sid):
     if notes:
         L += ["", "## Notes", notes.get("summary", "")] + [f"- **{a['topic']}** ({a['quality']}): {a['candidate_said']}"
                                                           for a in notes.get("answers", [])]
+    from . import claims
+    L += claims.markdown(sid)
     L += integrity.markdown(sid)
     L += ["", "## Transcript", "```", db.transcript_text(sid), "```"]
     return "\n".join(L)

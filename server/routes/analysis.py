@@ -5,7 +5,7 @@ import time
 from flask import Blueprint, Response, jsonify, request
 
 from .. import ai, coding_sources, db
-from ..services import coverage, deferred, evidence, export, grading, history, notes, report, roles, rounds, summary
+from ..services import claims, coverage, deferred, evidence, export, grading, history, notes, report, roles, rounds, summary
 from .common import err, need_session
 
 bp = Blueprint("analysis", __name__, url_prefix="/api")
@@ -80,7 +80,8 @@ def evaluate(sid):
             db.set_artifact(sid, "skills", sk)
         card["at"] = time.time()
         card["weighed"] = [n for h, n in (("PER-ANSWER", "answer grades"), ("JOB REQUIREMENT", "coverage"),
-                                          ("INTEGRITY", "integrity checks"), ("DELIVERY", "delivery")) if h in ev]
+                                          ("INTEGRITY", "integrity checks"), ("DELIVERY", "delivery"),
+                                          ("CLAIMS", "claims")) if h in ev]
         print(f"[scorecard {sid}] weighed the transcript" + "".join(f", {n}" for n in card["weighed"])
               + f" -> {card.get('overall_score')}/100, {card.get('recommendation')}, confidence {card.get('confidence')}",
               flush=True)
@@ -88,6 +89,7 @@ def evaluate(sid):
         db.delete_artifact(sid, "scorecard_waiting")
         if is_round:
             rounds.finish(sid, card)
+        claims.refresh_soon(sid)          # the claims tracker, in the background (skipped if nothing new was said)
         return jsonify(card)
     except Exception as e:
         return err(e)
@@ -131,6 +133,16 @@ def report_md(sid):
     need_session(sid)
     return Response(report.markdown(sid), mimetype="text/markdown",
                     headers={"Content-Disposition": f"attachment; filename={report.filename(sid)}"})
+
+
+@bp.post("/sessions/<int:sid>/claims")
+def refresh_claims(sid):
+    """The claims tracker, built again now: resume and interview claims, supported or not (services/claims.py)."""
+    need_session(sid)
+    try:
+        return jsonify(claims.refresh(sid))
+    except Exception as e:
+        return err(e)
 
 
 @bp.post("/sessions/<int:sid>/coverage")

@@ -14,6 +14,8 @@ A web app the interviewer runs during the interview. It covers:
 | 9 | Coding round: LeetCode (search by topic), Codewars (official API), Techie Delight (each page checked). Gemini picks the topics; problems that can't be found are dropped. | `server/coding_sources.py` |
 | 10 | Candidate links: an optional warm-up question first, not recorded or scored, that lets them settle in and checks their microphone picks them up | `static/js/mock/flow.js` |
 | 11 | Answer recordings: play back each spoken answer under its question in the workspace; kept for the days set on the Links page (or not at all) | `server/services/answer_audio.py` |
+| 12 | Check question: when an answer looks pasted in or read out, the interviewer asks one question about what the candidate submitted (quoting their own words or code), whatever the follow-up setting, with pasting off for it; its grade says whether they could explain it (up to 3 per interview) | `server/services/answer_checks.py` |
+| 13 | Claims tracker: the candidate's concrete claims from the resume and the interview (numbers, what they did, scale, key skills), each supported, vague, contradicted or not checked yet, with a question to check it; carried into the next interview with the same person | `server/services/claims.py` |
 
 ## Setup
 You need **Python 3.10 or newer**, **ffmpeg**, **Chrome** and a **Gemini API key** (free at
@@ -129,6 +131,7 @@ server/
   services/                grading.py, notes.py, recording.py, report.py, mock.py, bot.py, roles.py, deferred.py,
                            answer_checks.py (integrity checks on one answer), voice_ahead.py,
                            answer_audio.py (answer recordings), backup.py (daily database copies),
+                           claims.py (claims tracker),
                            integrity.py (entry point) + integrity_store, _files, _link, _pictures, _timeline
   routes/                  Flask blueprints: pages, sessions, questions, transcript, analysis, mock (+ mock_answer.py),
                            bot, voice, integrity, admin, candidate, roles, compare, recordings

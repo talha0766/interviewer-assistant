@@ -151,10 +151,22 @@ def answer(sid):
         entry = {                                        # for the report: how AI-like each answer seemed, and why
             "qid": qid, "question": " ".join((q.get("spoken") or q.get("question") or "").split()[:14]),
             "typed": bool(typed and not spoken), "browser": answer_checks.browser_note(sig, typed), "flag": bflag or "",
+            **({"is_check": True} if q.get("check") else {}),
             **({k: pct[k] for k in answer_checks.AUDIO_FLAGS} if pct else {}),
             "note": "; ".join(filter(None, [((heard or {}).get("integrity") or {}).get("note"),
                                             pct and up and ", ".join(up[2])]))[:200]}
         integrity.note_answer(sid, entry)
+        check = None                                     # pasted in or read out: a question about what they submitted
+        cq = (ev or {}).get("check_question") or {}
+        why = ("" if skipped or replay or (ev or {}).get("status") == "not_answered"   # (graded later: the interview
+               else answer_checks.needs_check(sid, q, sig, typed, pct))                # has moved on, too late to ask)
+        if why and (cq.get("question") or "").strip():
+            check = {"question": mock.clean_followup(cq["question"]), "lead": random.choice(answer_checks.CHECK_LEADS)}
+            ev["check"] = {**check, "quote": cq.get("quote", ""), "look_for": cq.get("look_for", ""), "why": why}
+            voice_ahead.make(sid, request.form.get("voice"), check["lead"] + check["question"])
+            print(f"[integrity {sid}] {why}: a check question comes next", flush=True)
+        if q.get("check"):                               # skipping it counts as not explaining it
+            answer_checks.record_check(sid, q, ev)
         if not heard and typed and not skipped:          # typed only: no audio call scored it, so check the text
             threading.Thread(target=answer_checks.typed_ai_check, args=(sid, s, q, typed, bnote, up, entry), daemon=True).start()
         attempts = (q.get("attempts") or []) + [{"at": time.time(), "answer": spoken, "typed": typed, "evaluation": ev,
@@ -173,6 +185,7 @@ def answer(sid):
             db.add_segments(sid, [{"speaker": "Interviewer", "text": reply, "t_start": rows[-1]["t_start"] + 1}], "mock")
         return jsonify({"answer": spoken, "typed": typed, "evaluation": ev, "attempt": len(attempts), "delivery": dlv,
                         **({"followup_lead": fu_lead} if fu_lead is not None else {}),
+                        **({"check": check} if check else {}),
                         "timing": {**timing, "exact": True} if "latency" in timing else None,
                         **({"turn": {"kind": "skip", "reply": reply, "clear_typed": bool(typed)}} if skipped else {})})
     except Exception as e:

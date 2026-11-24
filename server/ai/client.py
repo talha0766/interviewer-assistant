@@ -106,7 +106,7 @@ def context(s):
            if s.get("extra_docs") else "")
         + (f"\nEARLIER INTERVIEWS / PRACTICE ROUNDS WITH THIS CANDIDATE (most recent first). Use them to avoid repeating questions "
            "already asked (re-testing a weak area is fine if asked differently), to follow up on their open questions, "
-           "weak areas and job requirements left uncovered, and to note progress. Judge THIS interview only on its own "
+           "weak areas, claims not yet backed up and job requirements left uncovered, and to note progress. Judge THIS interview only on its own "
            f"transcript.\n{s['history']}\n" if s.get("history") else "")
     )
 

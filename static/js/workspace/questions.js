@@ -66,6 +66,7 @@ export function wireQuestions() {
   });
   $("#genC").onclick = action("coding");
   $("#genV").onclick = action("coverage");
+  $("#genK").onclick = action("claims");
   $("#refreshI").onclick = () => renderIntegrity($("#integrity"), state.sid);
   $("#genM").onclick = action("summary");
   $("#dlSumMd").onclick = $("#dlSumDocx").onclick = (e) => { if (!state.data?.summary) { e.preventDefault(); toast("Click Summarize first"); } };
@@ -79,6 +80,20 @@ export function wireQuestions() {
         question: it.suggested_question, model_answer: it.suggested_model_answer || "", key_points: it.suggested_key_points || [],
         skill: it.requirement, category: it.area === "behavioral" ? "behavioral" : it.area === "system_design" ? "system_design" : "technical",
         rationale: `Tests the job requirement “${it.requirement}” (coverage tracker)` } });
+      if (b.classList.contains("ask")) { state.currentQ = q.id; await markAsked(q.id); }
+      await refresh();
+      toast(b.classList.contains("ask") ? "Asked: it's the current question now" : "Added to Questions");
+    });
+  });
+
+  // claims tracker: put the question that would check a claim in the list, or ask it straight away
+  $("#claims").addEventListener("click", async (e) => {
+    const b = e.target.closest(".addc"); if (!b) return;
+    const c = $("#claims")._items[+b.dataset.k];
+    await busy(b, async () => {
+      const q = await api(`/api/sessions/${state.sid}/questions/custom`, { json: {
+        question: c.check_next, skill: c.kind === "skill" ? c.claim.slice(0, 60) : "", category: "resume",
+        rationale: `Checks the claim “${c.claim}” (${c.status}; claims tracker)` } });
       if (b.classList.contains("ask")) { state.currentQ = q.id; await markAsked(q.id); }
       await refresh();
       toast(b.classList.contains("ask") ? "Asked: it's the current question now" : "Added to Questions");

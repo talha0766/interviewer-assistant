@@ -6,6 +6,20 @@ MODEL_ANSWER_RULES = (
     "ownership) instead of inventing their story. key_points = 3-6 short checklist items a complete answer covers."
 )
 
+# Asked only when the answer looks pasted in or read out (services/answer_checks.needs_check), but written with
+# every grade so it costs no extra call. Graded against look_for: could they explain what they submitted?
+CHECK_QUESTION_RULES = (
+    "check_question: in case this answer was pasted in or read out rather than their own, one question that checks "
+    "they understand what they submitted. quote = a short excerpt copied exactly from THEIR answer (at most 15 "
+    "words, or one line of their code). question = phrased to be spoken aloud, it refers to that part of their "
+    "answer (\"You said ...\" / \"In your code, the line that ...\"; describe code in words, don't read symbols out) "
+    "and asks them to explain it in their own words or give a detail only its author would know: why that choice "
+    "over an obvious alternative, what it does on a specific input, what number they measured and how, what broke "
+    "first. One clear question; never ask them to repeat or rewrite the whole answer, and never mention pasting, "
+    "AI or cheating. look_for = what a genuine explanation contains (2-3 sentences), to grade their reply. "
+    "Empty strings if the answer is too short or vague to quote."
+)
+
 PRACTICE_ANSWER_NOTE = (
     "\nThis is a PRACTICE interview: the candidate is rehearsing with an AI interviewer to learn. Address the "
     "candidate directly ('you'). coaching = 2-4 short, specific tips for answering this question better next time "
@@ -17,8 +31,10 @@ PRACTICE_ANSWER_NOTE = (
     "design or code: how would you find and fix it?). "
     "If the answer includes typed CODE: trace it on the problem's examples and on edge cases, judge correctness, "
     "time/space complexity and readability, and list each bug (with the fix) in inaccuracies. Then better_answer "
-    "may be corrected or cleaner code with a one-line explanation, kept short."
+    "may be corrected or cleaner code with a one-line explanation, kept short. "
+    "\n" + CHECK_QUESTION_RULES
 )
+
 
 
 PRACTICE_SCORECARD_NOTE = (

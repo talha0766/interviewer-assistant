@@ -94,6 +94,12 @@ def digest(osid):
               "Strengths: " + "; ".join(p["point"] for p in card["strengths"]),
               "Weaknesses: " + "; ".join(p["point"] for p in card["weaknesses"]),
               "Suggested next steps: " + "; ".join(card["suggested_next_steps"])]
+    from .claims import open_lines   # (before the questions: the digest is cut at MAX_PER_INTERVIEW)
+    # claims that interview didn't back up: test them this time
+    cl = open_lines(osid)
+    if cl:
+        L.append("Claims not yet backed up (check them in this interview):")
+        L += [f"- {c}" for c in cl]
     asked = sorted((q for q in db.get_questions(osid) if q.get("asked_at")), key=lambda q: q["asked_at"])
     if asked:
         L.append("Questions asked (grade):")

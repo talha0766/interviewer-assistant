@@ -10,7 +10,7 @@ const DOC_LABEL = { jd: "Job description", company: "Company", resume: "Resume",
 
 export function renderAll() {
   // each panel on its own: one that fails (unexpected data) mustn't leave the others blank or out of date
-  for (const f of [renderDocs, renderHistory, renderQuestions, renderTranscript, renderNotes, renderCoverage, renderSkills,
+  for (const f of [renderDocs, renderHistory, renderQuestions, renderTranscript, renderNotes, renderCoverage, renderClaims, renderSkills,
                    renderCoding, () => renderIntegrity($("#integrity"), state.sid), renderScorecard, renderSummary]) {
     try { f(); } catch (e) { console.error(`[workspace] ${f.name || "integrity"} failed:`, e); }
   }
@@ -210,6 +210,33 @@ export function renderCoverage() {
         <button class="tiny ghost addq" data-k="${k}">Add</button><button class="tiny addq ask" data-k="${k}">Ask now</button></div>` : ""}
     </div>`).join("")}`;
   $("#coverage")._items = sorted;   // for the Add / Ask now buttons
+}
+
+// Claims tracker: the candidate's claims (resume and interview) and whether the interview backed them up, with a
+// question to check the ones it didn't (services/claims.py).
+const CLAIM = { contradicted: "contradicted", vague: "vague", unchecked: "not checked yet", supported: "supported" };
+export function renderClaims() {
+  const cl = state.data.claims, items = cl?.items || [];
+  if (!items.length) {
+    $("#claims").innerHTML = '<p class="empty">The candidate\'s concrete claims (numbers, what they personally did, scale, ' +
+      'key skills) from the resume and the interview, and whether the interview backed each one up. Built at the end of ' +
+      'an interview and by Finish &amp; build report; click Check claims to build it now.</p>';
+    return;
+  }
+  const n = (st) => items.filter((c) => c.status === st).length;
+  $("#claims").innerHTML = `
+    <div class="covsum"><b>${n("supported")} of ${items.length}</b> supported · ${n("vague")} vague ·
+      <span class="${n("contradicted") ? "off" : ""}">${n("contradicted")} contradicted</span> · ${n("unchecked")} not checked yet
+      ${cl.at ? `<small>(checked ${new Date(cl.at * 1000).toLocaleTimeString()})</small>` : ""}</div>
+    ${items.map((c, k) => `<div class="cov claim c-${c.status}">
+      <div><span class="dot" title="${CLAIM[c.status] || c.status}"></span><b>${esc(c.claim)}</b>
+        <span class="chip light">${esc(c.kind || "")}</span><small>${CLAIM[c.status] || c.status} · from ${esc(c.source === "both" ? "resume and interview" : c.source || "")}</small>
+        ${evidence(c.evidence_ids)}</div>
+      ${c.evidence ? `<small>${esc(c.evidence)}</small>` : ""}
+      ${c.check_next ? `<div class="sugg">→ <i>${esc(c.check_next)}</i>
+        <button class="tiny ghost addc" data-k="${k}">Add</button><button class="tiny addc ask" data-k="${k}">Ask now</button></div>` : ""}
+    </div>`).join("")}`;
+  $("#claims")._items = items;   // for the Add / Ask now buttons
 }
 
 // The structured one-page summary.

@@ -141,6 +141,7 @@
     <div class="tabs" data-group="right">
       <button data-tab="n" class="active">Notes</button>
       <button data-tab="v" title="which job requirements you have tested">Coverage</button>
+      <button data-tab="k" title="the candidate's claims (resume and interview) and whether the interview backed them up">Claims</button>
       <button data-tab="i" title="mock interview integrity checks: meeting video, camera link, voice">Integrity</button>
       <button data-tab="s">Skills</button>
       <button data-tab="e">Scorecard</button>
@@ -148,11 +149,12 @@
     </div>
     <div data-pane="n"><div class="row"><button id="refreshN" class="ghost">Refresh notes</button></div><div id="notes"></div></div>
     <div data-pane="v" class="hidden"><div class="row"><button id="genV" class="ghost">Refresh coverage</button></div><div id="coverage"></div></div>
+    <div data-pane="k" class="hidden"><div class="row"><button id="genK" class="ghost">Check claims</button></div><div id="claims"></div></div>
     <div data-pane="i" class="hidden"><div class="row"><button id="refreshI" class="ghost">Refresh</button>
       <a id="dlI" class="ghost btn" href="#">Download report</a></div><div id="integrity"></div></div>
     <div data-pane="s" class="hidden"><div class="row"><button id="genS" class="ghost">Analyze skills</button></div><div id="skills"></div></div>
     <div data-pane="e" class="hidden">
-      <div class="row"><button id="finishBtn" title="notes, coverage, scorecard and summary brought up to date, then the report downloaded">✓ Finish &amp; build report</button>
+      <div class="row"><button id="finishBtn" title="notes, coverage, claims, scorecard and summary brought up to date, then the report downloaded">✓ Finish &amp; build report</button>
         <button id="genE" class="ghost">Evaluate &amp; score</button><a id="dl" class="ghost btn" href="#">Download report</a></div>
       <div id="finishLog" class="finish hidden"></div>
       <div id="scorecard"></div>

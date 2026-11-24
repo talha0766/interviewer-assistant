@@ -6,7 +6,7 @@ import json
 import time
 import traceback
 
-from .. import ai, config
+from .. import ai, config, db
 from . import ailike, integrity
 
 
@@ -127,5 +127,54 @@ def from_audio(sid, q, heard, duration, dlv=None, up=None):
         if events:
             integrity.report(sid, "audio", events)
         return pct
+    except Exception:
+        traceback.print_exc()
+
+
+# ---------------------------------------------------------------- the check question
+# When an answer looks pasted in or read out, the interviewer asks one question about what they submitted (written by
+# the grader: evaluation.check_question), whatever the follow-up setting, and its grade says whether they could
+# explain it. Only on signs known when the answer arrives; at most MAX_CHECKS per interview, never on a check.
+MAX_CHECKS = 3
+CHECK_PASTED = 0.5          # this share of a typed answer pasted in (of at least CHECK_MIN_CHARS)
+CHECK_MIN_CHARS = 60
+CHECK_AUDIO = 60            # or a spoken answer's reading / AI-like score (0-100)
+CHECK_LEADS = ["I'd like to understand your answer a bit better. ", "Let me ask about something you said. ",
+               "One thing about your answer. ", ""]
+
+
+def needs_check(sid, q, sig, typed, pct):
+    """-> why this answer gets a check question ("" = it doesn't)."""
+    if q.get("check"):
+        return ""
+    if sum(1 for x in db.get_questions(sid) if x.get("check")) >= MAX_CHECKS:
+        return ""
+    if typed and len(typed) >= CHECK_MIN_CHARS and (sig or {}).get("pasted", 0) >= CHECK_PASTED * len(typed):
+        return f"pasted {min(100, round(100 * sig['pasted'] / len(typed)))}% of the answer"
+    for k, name in (("reading", "sounded read out"), ("ai_like", "sounded AI-written")):
+        if (pct or {}).get(k, 0) >= CHECK_AUDIO:
+            return f"{name} ({pct[k]}%)"
+    return ""
+
+
+def check_verdict(ev):
+    """The check question's grade -> (verdict, label)."""
+    score = (ev or {}).get("score") or 0
+    if (ev or {}).get("status") == "not_answered" or score <= 1:
+        return "not_explained", "couldn't explain it"
+    if score == 2:
+        return "partly", "partly explained it"
+    return "explained", "explained it"
+
+
+def record_check(sid, q, ev):
+    """A check question was answered: its verdict goes on the flagged answer's row in the integrity report, and a
+    terminal line. q = the check question (its parent_id is the flagged answer)."""
+    try:
+        verdict, label = check_verdict(ev)
+        integrity.note_check(sid, q.get("parent_id"), {"verdict": verdict, "label": label, "score": (ev or {}).get("score"),
+                                                         "question": q.get("question", "")[:300],
+                                                         "why": q.get("check_reason", ""), "note": (ev or {}).get("summary", "")[:300]})
+        print(f"[integrity {sid}] check question ({q.get('check_reason')}): {label}, {(ev or {}).get('score')}/5", flush=True)
     except Exception:
         traceback.print_exc()

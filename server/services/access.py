@@ -231,7 +231,8 @@ def may_run(sid):
 SECRET = {"model_answer", "key_points", "good_answer_signals", "red_flags", "rationale", "probe", "reference_solution",
           "complexity", "followup_model_answer", "followup_key_points", "feedback_for_hiring_team", "recommendation",
           "confidence", "evidence_ids", "evidence", "attempts", "better_answer", "inaccuracies", "missed_points",
-          "covered_points", "coaching", "depth_signals", "estimated_level", "progress", "summary", "skills_report"}
+          "covered_points", "coaching", "depth_signals", "estimated_level", "progress", "summary", "skills_report",
+          "check_question", "look_for", "check_reason", "check_result"}
 ANSWER_KEEP = {"status", "score", "verdict", "suggested_followup"}   # of a graded answer, what the flow needs
 
 
