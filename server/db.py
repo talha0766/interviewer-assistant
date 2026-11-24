@@ -11,7 +11,8 @@ _lock = threading.Lock()
 
 
 def _conn():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    # timeout: wait up to 10 s for another write to finish instead of failing with "database is locked"
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -48,8 +49,14 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 token TEXT UNIQUE, payload TEXT, active INTEGER DEFAULT 1, created_at REAL
             );
+            CREATE INDEX IF NOT EXISTS questions_by_session ON questions (session_id);
+            CREATE INDEX IF NOT EXISTS segments_by_session ON segments (session_id);
+            CREATE INDEX IF NOT EXISTS documents_by_session ON documents (session_id);
             """
         )
+        # WAL: reads don't wait for writes, and writes from several threads queue up cleanly (kept in the file;
+        # it adds interviews.db-wal and -shm next to it, which .gitignore already leaves out)
+        c.execute("PRAGMA journal_mode=WAL")
 
 
 # ---------- sessions ----------

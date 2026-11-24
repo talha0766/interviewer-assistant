@@ -32,6 +32,21 @@ def create_app():
 
     from .services import access
 
+    import re
+    big = re.compile(r"^/api/sessions/\d+/recording$")   # the only upload that may be a whole meeting (4 GB)
+
+    @app.before_request   # anything else over MAX_REQUEST_BYTES is turned away before it's read
+    def _size():
+        if big.match(request.path):
+            return None
+        n = request.content_length
+        if n and n > config.MAX_REQUEST_BYTES:
+            return jsonify({"error": f"too large (max {config.MAX_REQUEST_BYTES // 1024 ** 2} MB)"}), 413
+        try:                  # no length given (chunked): Flask 3.1+ stops reading at the limit instead
+            request.max_content_length = config.MAX_REQUEST_BYTES
+        except AttributeError:
+            pass
+
     @app.before_request   # admin side behind the password; candidates and bots only reach their own interview
     def _guard():
         return access.guard(request)

@@ -1,6 +1,7 @@
 # Secrets and local settings
 .env
 .env.*
+!.env.example
 .secret_key
 
 # Data from interviews (candidates' names, resumes, transcripts, recordings)

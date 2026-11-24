@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify
 
 from .. import ai, db
 from ..services import grading, history, prepare
-from .common import body, err, need_session
+from .common import body, err, need_session, own_question
 
 bp = Blueprint("questions", __name__, url_prefix="/api")
 
@@ -109,7 +109,7 @@ def followups(sid):
     need_session(sid)
     s = history.session(sid)   # + earlier interviews with this candidate
     b = body()
-    q = db.get_question(b["question_id"]) if b.get("question_id") else None
+    q = own_question(sid, b["question_id"]) if b.get("question_id") else None
     try:
         if q:
             answer, thread, ev, already = grading.followup_context(sid, q)

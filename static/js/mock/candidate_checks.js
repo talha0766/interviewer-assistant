@@ -54,11 +54,19 @@ async function startCamera() {
     $("#selfView").classList.add("hidden");
   };
   cam = reporter(SID, "camera", () => watcher);
-  try {
-    await loadVision();
-    watcher = await watchFaces(track, { source: "camera", onEvent: (e) => cam.add({ ...e, detail: [e.detail, during()].filter(Boolean).join("; ") }),
-                                        onSnapshot: sendSnapshot });
-  } catch (e) { console.warn("camera checks:", e); }
+  // the camera works but the face tracker may not load (blocked download, old browser, no WebGL): try twice, then
+  // tell the interviewer, so a quiet camera report isn't mistaken for "nothing happened"
+  for (let attempt = 1; attempt <= 2 && !watcher; attempt++) {
+    try {
+      await loadVision();
+      watcher = await watchFaces(track, { source: "camera", onEvent: (e) => cam.add({ ...e, detail: [e.detail, during()].filter(Boolean).join("; ") }),
+                                          onSnapshot: sendSnapshot });
+    } catch (e) {
+      console.warn("camera checks:", e);
+      if (attempt === 2) cam.add({ kind: "checks_failed", at: now(), dur: 0, detail: `${e.message || e} ${during()}`.trim() });
+      else await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
 }
 
 function sendSnapshot(blob, { kind, score }) {

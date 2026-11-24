@@ -52,7 +52,10 @@ def candidate(sid):
 def sid_for_candidate(token):
     if not token:
         return None
-    if token not in _cand:             # after a restart
+    sid = _cand.get(token)             # interview numbers are reused after a delete: check it's still theirs
+    if sid and (candidate(sid) or {}).get("token") != token:
+        _cand.pop(token, None)
+    if token not in _cand:             # after a restart (or the cached interview was deleted)
         for s in db.list_sessions():
             if (candidate(s["id"]) or {}).get("token") == token:
                 _cand[token] = s["id"]

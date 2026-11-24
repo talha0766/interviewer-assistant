@@ -19,6 +19,8 @@ def _float(name, default):
 # ---------------------------------------------------------------- web server
 PORT = int(os.getenv("PORT", 5050))
 MAX_UPLOAD_BYTES = 4 * 1024 ** 3        # whole meeting recordings (video included); streamed to disk
+MAX_REQUEST_BYTES = 200 * 1024 ** 2     # every other request (answers, documents, snapshots)
+MAX_DOC_BYTES = 20 * 1024 ** 2          # one resume / job description / document: it's read into memory to extract
 DB_PATH = ROOT / "interviews.db"
 UPLOAD_ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.json,.html,.htm,.png,.jpg,.jpeg,.webp,.heic"
 

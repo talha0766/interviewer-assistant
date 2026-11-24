@@ -115,6 +115,9 @@ def settings_for(sid, token):
 def sid_for_token(token):
     if not token:
         return None
+    sid = _tokens.get(token)          # interview numbers are reused after a delete: check it's still this token's
+    if sid and (db.get_artifact(sid, "bot") or {}).get("token") != token:
+        _tokens.pop(token, None)
     if token not in _tokens:          # after a restart: look it up in the interviews' bot records
         for s in db.list_sessions():
             if (db.get_artifact(s["id"], "bot") or {}).get("token") == token:

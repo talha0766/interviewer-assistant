@@ -11,7 +11,7 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 from .. import ai, config, db, voice
 from ..services import access, ailike, console, coverage, deferred, delivery, grading, voicecache, history, integrity, mock, notes, rounds, turns as turn_step
-from .common import body, err, need_session
+from .common import body, err, need_session, own_question
 
 bp = Blueprint("mock", __name__, url_prefix="/api/mock")
 _graded: dict[int, int] = {}     # graded mock answers per interview since the server started (notes every 3rd)
@@ -27,13 +27,13 @@ def ask(sid):
     t = float(b.get("t") or 0)
     if b.get("question_id"):
         qid = int(b["question_id"])
-        if not db.get_question(qid):
+        if not own_question(sid, qid):
             return jsonify({"error": "question not found"}), 404
     else:
         text = (b.get("question") or "").strip()
         if not text:
             return jsonify({"error": "no question"}), 400
-        parent = db.get_question(int(b["parent_id"])) if b.get("parent_id") else None
+        parent = own_question(sid, b.get("parent_id")) if b.get("parent_id") else None
         model, points = b.get("model_answer") or "", b.get("key_points") or []
         if not model and g.get("cand_sid") == sid:      # a candidate's page never receives model answers
             model, points = access.followup_answer_for(sid, text)
@@ -70,7 +70,7 @@ def answer(sid):
     s = need_session(sid)
     fs, qid = request.files.get("audio"), int(request.form.get("question_id", 0))
     typed = (request.form.get("typed") or "").strip()[:20000]
-    q = db.get_question(qid)
+    q = own_question(sid, qid)
     if not q or not (fs or typed):
         return jsonify({"error": "need question_id and an answer (audio or typed)"}), 400
     offset = float(request.form.get("offset", 0))

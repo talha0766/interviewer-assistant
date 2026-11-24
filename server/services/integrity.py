@@ -90,6 +90,9 @@ def make_link(sid, public_url):
 def sid_for_token(token):
     if not token:
         return None
+    sid = _tokens.get(token)          # interview numbers are reused after a delete: check it's still this token's
+    if sid and (db.get_artifact(sid, "integrity_link") or {}).get("token") != token:
+        _tokens.pop(token, None)
     if token not in _tokens:          # after a restart
         for s in db.list_sessions():
             if (db.get_artifact(s["id"], "integrity_link") or {}).get("token") == token:
@@ -137,6 +140,9 @@ def _rec(sid):
     return db.get_artifact(sid, "integrity") or {"t0": None, "events": []}
 
 
+STANDING = {"checks_failed", "no_camera"}   # states, not moments: still true after Start, so they're kept
+
+
 @_locked
 def start(sid, t0, waiting=False):
     """A new interview started: earlier flags are cleared, times count from t0 (epoch seconds). Snapshots are kept
@@ -144,8 +150,9 @@ def start(sid, t0, waiting=False):
     _spots_said.pop(sid, None)
     _say(sid, "checks running while waiting for ▶ Start (times reset when it's pressed)" if waiting
          else "interview started: times count from here, earlier flags cleared")
-    db.set_artifact(sid, "integrity", {"t0": float(t0 or time.time()), "events": [],
-                                       "snapshots": _rec(sid).get("snapshots", [])})
+    t0, old = float(t0 or time.time()), _rec(sid)
+    still = [{**e, "at": t0} for e in old.get("events", []) if e.get("kind") in STANDING][:len(STANDING)]
+    db.set_artifact(sid, "integrity", {"t0": t0, "events": still, "snapshots": old.get("snapshots", [])})
 
 
 @_locked
@@ -472,6 +479,7 @@ LABEL = {
     "pasted": "Pasted text", "pasted_answer": "Answer pasted in",
     "outside_help": "Likely outside help (copied the question, left the page, came back with an answer)", "left_fullscreen": "Left full screen", "devtools": "Developer tools open (best guess)",
     "no_camera": "No camera (the link didn't require one)",
+    "checks_failed": "Camera checks didn't start (camera on, but faces, phones and glances weren't checked)",
     "other_voice": "Another voice or whispering during the answer", "typing": "Typing sounds while answering",
     "reading": "Sounds read out (even pace, no fillers, no pauses to think)", "ai_like": "Answer sounds AI-written",
 }
