@@ -158,3 +158,17 @@ header { flex-wrap: wrap; row-gap: 8px; }
 .ig-t { font-variant-numeric: tabular-nums; color: #556; min-width: 2.8em; }
 .ig-tl .ig-sub { margin-left: calc(2.8em + 8px); }
 .ig-tl .ig-item { padding: 4px 0; }
+
+/* a coding problem's formatted text (common/problem.js): candidate's screen and workspace */
+.problem p, .problem-text p { margin: 0 0 .55em; }
+.problem .pb-title, .problem-text .pb-title { font-weight: 600; margin-bottom: .5em; }
+.problem .pb-h, .problem-text .pb-h { font-weight: 600; margin: .7em 0 .25em; font-size: .92em; text-transform: uppercase;
+  letter-spacing: .03em; color: var(--muted, #555); }
+.problem ol, .problem ul, .problem-text ol, .problem-text ul { margin: 0 0 .55em; padding-left: 1.4em; }
+.problem li, .problem-text li { margin: .15em 0; }
+.problem code, .problem-text code { font: .92em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: #eef1f7;
+  padding: 0 .25em; border-radius: 3px; }
+.problem .pb-code, .problem-text .pb-code { margin: .3em 0 .6em; padding: 8px 10px; background: #eef1f7; border-radius: 6px;
+  overflow-x: auto; white-space: pre; }
+.problem .pb-code code, .problem-text .pb-code code { background: none; padding: 0; }
+.problem-text { font-weight: normal; }

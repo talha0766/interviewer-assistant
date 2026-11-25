@@ -3,6 +3,7 @@ import { $, esc, li, mmss } from "../common/dom.js";
 import { competencyTable, evalBlock, evidence, pointList, timingChip, verdictBox } from "../common/render.js";
 import { state } from "./state.js";
 import { renderIntegrity } from "../common/integrity_report.js";
+import { problemHTML } from "../common/problem.js";
 
 export const PROBE_LABEL = { what_if: "what if…", break_and_fix: "break & fix", trade_off: "trade-off", go_deeper: "go deeper",
                              specifics: "specifics", consistency: "consistency" };
@@ -89,7 +90,7 @@ function qCard(q) {
     <div class="qhead">${q.from_role ? '<span class="chip role" title="asked of every candidate for this role (role template)">role template</span>'
                                      : `<span class="chip ${q.category}">${esc(q.category?.replace(/_/g, " "))}</span>`}
       ${q.skill ? `<span class="chip">${esc(q.skill)}</span>` : ""}${q.difficulty ? `<span class="chip diff-${q.difficulty}">${esc(q.difficulty)}</span>` : ""}${q.probe ? `<span class="chip probe" title="kind of follow-up">${esc(PROBE_LABEL[q.probe] || q.probe)}</span>` : ""}${timingChip(q.timing)}${deliveryChip(q)}</div>
-    <div class="qtext">${esc(q.question)}</div>
+    <div class="qtext${q.coding ? " problem-text" : ""}">${q.coding ? problemHTML(q.question) : esc(q.question)}</div>
     ${clips(q)}
     ${q.model_answer ? `<details><summary>model answer · key points</summary>
       <p class="model">${esc(q.model_answer)}</p>

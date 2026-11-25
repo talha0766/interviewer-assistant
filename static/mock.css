@@ -25,7 +25,7 @@ kbd { font:11px ui-monospace, monospace; padding:0 4px; border:1px solid #ffffff
 .stage.coding .caption:empty { display:none; }
 .stage.coding .problem { flex-shrink:1; min-height:6em; }  /* gives the caption its room (it scrolls anyway) */
 .problem { flex-shrink:0; width:100%; max-width:680px; max-height:34vh; overflow:auto; margin:0; padding:10px 12px; background:#f6f8fc;
-  border:1px solid var(--line); border-radius:8px; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; }
+  border:1px solid var(--line); border-radius:8px; font:14px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; }
 .typed { flex-shrink:0; width:100%; max-width:680px; }
 .typed textarea { width:100%; min-height:130px; resize:vertical; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size:4; }
 .typed.code textarea { min-height:260px; }

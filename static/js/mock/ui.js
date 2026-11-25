@@ -3,6 +3,7 @@ import { api } from "../common/api.js";
 import { $, esc } from "../common/dom.js";
 import { cfg } from "./settings.js";
 import { CANDIDATE, S, SID } from "./state.js";
+import { problemHTML } from "../common/problem.js";
 
 export const setStatus = (s) => ($("#status").textContent = s);
 export const caption = (s) => {
@@ -43,7 +44,7 @@ export function renderQuestions() {
 
 // The full text of a coding problem beside the avatar (null hides it).
 export function showProblem(q) {
-  $("#problem").textContent = q ? q.question : "";
+  $("#problem").innerHTML = q ? problemHTML(q.question) : "";   // (formatted: steps, examples, code)
   $("#problem").classList.toggle("hidden", !q);
   $(".stage").classList.toggle("coding", !!q);
 }

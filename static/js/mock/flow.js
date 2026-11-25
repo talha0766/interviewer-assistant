@@ -146,7 +146,7 @@ export async function start() {
   };
   av.react?.({ mood: "happy", gesture: "handup" });   // 3D: a friendly wave hello
   const introSpoken = say(introText(count));          // queues the intro's sentences first...
-  [...ACKS, HOLD_FIRST[0], HOLD_NEXT[0], HOLD_CODING[0], HOLD_ANSWER[0]].forEach((a) => prefetch(a));   // (short lines, ready for later)
+  [HOLD_FIRST[0], HOLD_NEXT[0], HOLD_CODING[0], HOLD_ANSWER[0]].forEach((a) => prefetch(a));   // (short lines, ready for later)
   const first = ahead(firstP, 0);                      // ...then question 1 behind them
   await introSpoken;
   if (endedEarly()) return;
@@ -185,7 +185,6 @@ export async function start() {
   await wrapUp();
 }
 
-const ACKS = ["Mm-hm.", "Okay.", "Right.", "Mm-hm, okay."], ACK_AFTER_MS = 900;   // short acknowledgements
 // said aloud while something slow runs (the first line, then the second if it's still slow), so the interviewer
 // doesn't sit in silence
 const HOLD_FIRST = ["Give me just a moment to pull up the first question.", "Sorry, this is taking a little longer than usual. Thanks for bearing with me."];
@@ -359,9 +358,7 @@ async function askThread(q, lead, depth, check = false) {
     av.setState("thinking"); setStatus("Thinking about your answer…"); caption("");
     let res;
     // a short "Mm-hm." if the reply takes a moment, so the silence doesn't feel like lag (made at the start)
-    let acked = null;
-    const ackT = setTimeout(() => { if (!S.stop) acked = say(pick(ACKS)); }, ACK_AFTER_MS);
-    const holding = holdOn(HOLD_ANSWER, [7000, 22000]);   // still waiting after the "Mm-hm": say so, don't go silent
+    const holding = holdOn(HOLD_ANSWER, [5000, 20000]);   // still waiting: say so, don't go silent
     try {
       // Gemini busy (503): the answer is kept and sent again after a pause, rather than asking for it again
       for (let busy = 0; ; busy++) {
@@ -379,13 +376,12 @@ async function askThread(q, lead, depth, check = false) {
       }
     }
     catch (e) {
-      clearTimeout(ackT); if (acked) await acked; await holding();
+      await holding();
       toast("⚠ " + e.message, 9000);
       if (++errors >= 2 || S.stop) { av.setState("idle"); return; }
       await say("Sorry, something went wrong on my side. Could you give that answer one more time?");
       continue;
     }
-    clearTimeout(ackT); if (acked) await acked;        // (the acknowledgement finishes before the reply)
     await holding();
     if (!res.evaluation) {
       const t = res.turn;                               // not an answer: reply, then keep listening (turn step)
