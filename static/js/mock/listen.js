@@ -10,8 +10,12 @@ import { MAX_ANSWER_SEC, S, clock } from "./state.js";
 // 30 seconds of mic level (even a long answer has breaths and gaps, so your own voice doesn't raise it): in a noisy room it rises, so background voices and hum stop counting as speech;
 // only sound clearly above it does. Short sounds (a cough, a door, a click) don't break a pause either.
 // Settings → Mic sensitivity scales it: low for noisy rooms, high for a quiet voice.
-const SENS = { high: [0.010, 2.0], normal: [0.015, 2.5], low: [0.030, 3.5] };   // [minimum level, × noise floor]
+// The minimum is low, so the room's own noise floor sets the bar: a quiet voice or a headset mic far from the mouth
+// (speech around 0.01) still counts in a quiet room, and a noisy room raises the bar by itself.
+const SENS = { high: [0.004, 2.0], normal: [0.006, 2.5], low: [0.020, 3.5] };   // [minimum level, × noise floor]
 const HISTORY = 300;                                                              // 30 s of 100 ms readings
+const NEAR_SPEECH_MS = 2000;   // softer sound this soon after real speech still counts as talking (see listen)
+const SOFT = 0.6;              // ...if it's above this share of the threshold
 export function speechThreshold() {
   const [min, mul] = SENS[cfg().micSens] || SENS.normal;
   const h = S.levels || [];
@@ -96,6 +100,7 @@ export function listen(long = false, { patient = false } = {}) {
     let spoke = false, loudMs = 0, quietMs = 0, kind = null, firstAt = null, endAt = null;
     let burstMs = 0, burstChecked = false;   // coding: speech since the last long pause
     let loudRun = 0;                         // how long the level has been above the threshold, without a break
+    let lastSpeechAt = 0;                    // when steady speech (or a syllable of it) was last heard
     let tickAt = Date.now();                 // (counted in real time: a busy page, e.g. the camera checks on a slow
                                              // computer, runs this less often than every 100 ms)
     const began = () => { firstAt ??= Date.now(); };
@@ -112,14 +117,20 @@ export function listen(long = false, { patient = false } = {}) {
       remember(level);
       $("#level").style.width = Math.min(100, level * 900) + "%";
       $("#thr").style.left = Math.min(100, thr * 900) + "%";
+      // Once they're talking, softer sound right after real speech is still them (quiet syllables, the end of a
+      // word, a soft voice that dips under the threshold between words): it doesn't count toward the pause. Only
+      // within NEAR_SPEECH_MS of real speech, so background noise after they've stopped can't hold the answer open.
+      const nearSpeech = spoke && t - lastSpeechAt < NEAR_SPEECH_MS;
       if (level > thr) {
         const was = loudRun; loudRun += dt;
         if (loudRun >= 300) {                 // 0.3 s of steady sound: speech, not a click or a cough
           const add = was < 300 ? loudRun : dt;   // count the start of it too
-          loudMs += add; quietMs = 0; burstMs += add; burstChecked = false;
+          loudMs += add; quietMs = 0; burstMs += add; burstChecked = false; lastSpeechAt = t;
           if (!spoke) { spoke = true; firstAt ??= Date.now() - 300; }   // speech began ~300 ms ago
-        } else quietMs += dt;
-      } else { loudRun = 0; quietMs += dt; }
+        } else if (nearSpeech) { quietMs = 0; lastSpeechAt = t; }       // a short loud bit mid-answer: a syllable
+        else quietMs += dt;
+      } else if (nearSpeech && level > thr * SOFT) { loudRun = 0; quietMs = 0; }
+      else { loudRun = 0; quietMs += dt; }
       const secs = (Date.now() - started) / 1000;
       $("#timer").textContent = mmss(secs);
       const pause = patient ? Math.max(cfg().silence * 2, 12) : cfg().silence;

@@ -6,6 +6,16 @@ MODEL_ANSWER_RULES = (
     "ownership) instead of inventing their story. key_points = 3-6 short checklist items a complete answer covers."
 )
 
+# Questions are spoken aloud by the interviewer and answered out loud: one ask, short enough to remember.
+QUESTION_STYLE = (
+    "Write each question the way an interviewer says it aloud: ONE main ask, at most two sentences and about 40 "
+    "words. No lists of things to cover (\"cover the architecture, data flow, scaling and monitoring\"): the "
+    "candidate decides what matters, and the follow-ups dig into the rest. A resume deep dive names the project "
+    "or claim from their resume in their words (\"your Legal Q&A Assistant\"); don't invent projects, domains or "
+    "products they never mentioned. Design and technical questions use a scenario from the job description or "
+    "their own work, stated simply."
+)
+
 # Asked only when the answer looks pasted in or read out (services/answer_checks.needs_check), but written with
 # every grade so it costs no extra call. Graded against look_for: could they explain what they submitted?
 CHECK_QUESTION_RULES = (

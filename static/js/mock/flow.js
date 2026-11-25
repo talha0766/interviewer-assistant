@@ -191,6 +191,8 @@ const ACKS = ["Mm-hm.", "Okay.", "Right.", "Mm-hm, okay."], ACK_AFTER_MS = 900; 
 const HOLD_FIRST = ["Give me just a moment to pull up the first question.", "Sorry, this is taking a little longer than usual. Thanks for bearing with me."];
 const HOLD_NEXT = ["One moment.", "Sorry, just a little longer."];
 const HOLD_CODING = ["Give me a moment to pull up the coding problem.", "Sorry, it's taking a little longer than usual. Nearly there."];
+const HOLD_RETRY = ["Sorry, the connection seems a bit slow. Bear with me a moment.",
+                    "Still working on it. Thanks for your patience.", "Almost there, just a little longer."];
 const HOLD_ANSWER = ["Give me a second to think about that.", "Sorry, this is taking me a little longer than usual."];
 
 // Says lines[i] after at[i] ms unless stopped first. -> stop(): cancels the rest and waits for a line in progress.
@@ -362,9 +364,13 @@ async function askThread(q, lead, depth, check = false) {
       for (let busy = 0; ; busy++) {
         try { res = await submitAnswer(stored, r, false, check ? 99 : depth); break; }   // (a check: no follow-up)
         catch (e) {
-          // busy, rate-limited, timed out, or the connection dropped (no status): the same answer, after a pause
-          if (![undefined, 429, 502, 503, 504].includes(e.status) || busy >= 3 || S.stop) throw e;
+          // busy, rate-limited, timed out, or the connection dropped (no status, or the upload arrived without its
+          // audio: a 400 that says so): the same answer, after a pause, saying so out loud
+          const broken = e.status === 400 && /need question_id/.test(e.message || "");
+          if (!([undefined, 429, 502, 503, 504].includes(e.status) || broken) || busy >= 3 || S.stop) throw e;
           setStatus("Still thinking about your answer…");
+          await holding();                                 // (the "give me a second" lines have had their turn)
+          await say(HOLD_RETRY[Math.min(busy, HOLD_RETRY.length - 1)]).catch(() => {});
           await new Promise((ok) => setTimeout(ok, 10000 * (busy + 1)));
         }
       }
@@ -460,12 +466,18 @@ async function wrapUpInner() {
 const KEPT_MAX = 22 * 60 * 1000;
 async function scorecardWhenReady() {
   const t0 = Date.now();
+  let told = false;
   for (;;) {
     const anyway = Date.now() - t0 > KEPT_MAX;
     const r = await api(`/api/sessions/${SID}/evaluate`, { json: { round: true, ...(anyway ? { anyway: true } : {}) } });
     if (!r.waiting) return r;
     const n = r.waiting;
     setStatus(`Finishing up: ${n} answer${n > 1 ? "s are" : " is"} still being graded (Gemini was busy). This can take a few minutes…`);
+    if (!told) {                                       // said once (the screen keeps showing it)
+      told = true;
+      await say(CANDIDATE ? "Almost done. I'm still going through your last answers. Please keep this page open."
+                          : "Almost done. Some answers are still being graded. This can take a few minutes.").catch(() => {});
+    }
     if (CANDIDATE) caption("Almost done. I'm still going through your last answers. Please keep this page open.");
     await new Promise((res) => setTimeout(res, (r.retry_in || 15) * 1000));
   }

@@ -21,7 +21,22 @@ def tts():
         v, st = b.get("voice") or "", b.get("style") or ""
         return Response(voicecache.get(("gemini", text, v, st), lambda: ai.tts(text, v, st)), mimetype="audio/wav")
     except Exception as e:
+        if _offline(e):                  # the internet dropped (not a bug): one line, not a traceback
+            print(f"[voice] couldn't reach Google for the Gemini voice ({type(e).__name__}): is the internet down?",
+                  flush=True)
+            return jsonify({"error": "couldn't reach the voice service (connection problem)"}), 503
         return err(e)
+
+
+def _offline(e):
+    """A network failure anywhere in the exception chain (no connection, TLS cut off, timed out)."""
+    while e is not None:
+        name = type(e).__name__
+        if name in ("ConnectError", "ConnectTimeout", "ReadTimeout", "RemoteProtocolError", "ConnectionError",
+                    "SSLError", "SSLEOFError", "TimeoutError", "ConnectionResetError"):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
 
 
 @bp.post("/tts3d")

@@ -1,8 +1,8 @@
 """Interview questions, follow-ups, and grading one answer."""
 import json
 
-from .client import call, context
-from .prompts import EVIDENCE_RULE, MODEL_ANSWER_RULES, PRACTICE_ANSWER_NOTE, TECH_PROBES
+from .client import call, context, gemini_first
+from .prompts import EVIDENCE_RULE, MODEL_ANSWER_RULES, PRACTICE_ANSWER_NOTE, QUESTION_STYLE, TECH_PROBES
 from .schemas import ANSWER_EVAL, ANSWER_EVAL_PRACTICE, FOLLOWUP, QUESTION
 
 
@@ -21,7 +21,12 @@ def _so_far(existing, open_requirements):
 
 def generate_questions(session, count=12, focus="", existing=(), open_requirements=()):
     """existing = [{question, asked, grade}] already in this interview (new questions mustn't repeat them);
-    open_requirements = job requirements the coverage tracker says haven't been tested."""
+    open_requirements = job requirements the coverage tracker says haven't been tested. Gemini first (better
+    grounded questions), Groq if Gemini is busy: see client.gemini_first."""
+    return gemini_first(lambda: _questions(session, count, focus, existing, open_requirements), "questions")
+
+
+def _questions(session, count, focus, existing, open_requirements):
     prompt = (
         f"{context(session)}\n"
         + _so_far(list(existing), list(open_requirements))
@@ -32,6 +37,7 @@ def generate_questions(session, count=12, focus="", existing=(), open_requiremen
         "questions tied to the JD's responsibilities, and company/mission fit. Prioritise JD requirements the "
         "resume shows weakly or not at all. Order them as a natural interview flow (warm-up -> deep -> wrap-up).\n"
         + (f"Extra focus requested by the interviewer: {focus}\n" if focus else "")
+        + QUESTION_STYLE + "\n"
         + MODEL_ANSWER_RULES
     )
     schema = {"type": "object", "properties": {"questions": {"type": "array", "items": QUESTION}}, "required": ["questions"]}
@@ -80,7 +86,7 @@ def generate_followups(session, question, answer, count=4, thread=None, evaluati
         f"ALREADY ASKED OR SUGGESTED: {json.dumps(already or [])}\n\n"
         f"Suggest {count} sharp follow-up questions. " + FOLLOWUP_RULES + " Each must be askable verbatim. "
         "probe = the kind of follow-up.\n" + TECH_PROBES + " If the topic is technical, at least half must be "
-        "what_if or break_and_fix, and include at least one of each.\n" + MODEL_ANSWER_RULES
+        "what_if or break_and_fix, and include at least one of each.\n" + QUESTION_STYLE + "\n" + MODEL_ANSWER_RULES
     )
     schema = {"type": "object", "properties": {"questions": {"type": "array", "items": FOLLOWUP}}, "required": ["questions"]}
     return call(prompt, schema)["questions"]

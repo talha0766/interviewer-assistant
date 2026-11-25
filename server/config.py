@@ -56,7 +56,8 @@ GROQ_MODEL = GROQ_MODELS[0] if GROQ_MODELS else ""
 # problem, code on a shared screen); background work (notes, coverage, claims, scorecard) stays on Gemini.
 # all = every text call.
 GROQ_USE = os.getenv("GROQ_USE", "live").strip().lower()
-GROQ_CTX_CHARS = int(os.getenv("GROQ_CTX_CHARS", 2000))       # per field (JD / resume / ...) in calls sent to Groq
+GROQ_CTX_CHARS = int(os.getenv("GROQ_CTX_CHARS", 6000))       # per field (JD / resume / ...) in calls sent to Groq
+GROQ_HEAR_CTX_CHARS = int(os.getenv("GROQ_HEAR_CTX_CHARS", 2000))   # ...in the reply to an answer (its rules are long)
 GROQ_MAX_OUT = int(os.getenv("GROQ_MAX_OUT", 2500))           # reply tokens allowed (Groq counts them in its limits)
 GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")   # (Llama 4 Scout was shut down in July 2026)
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")

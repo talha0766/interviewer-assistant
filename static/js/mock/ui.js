@@ -2,7 +2,7 @@
 import { api } from "../common/api.js";
 import { $, esc } from "../common/dom.js";
 import { cfg } from "./settings.js";
-import { S, SID } from "./state.js";
+import { CANDIDATE, S, SID } from "./state.js";
 
 export const setStatus = (s) => ($("#status").textContent = s);
 export const caption = (s) => {
@@ -20,7 +20,8 @@ export async function load() {
   const s = S.data.session;
   $("#who").textContent = `${s.candidate_name} · ${s.role_title || ""}${s.company ? " @ " + s.company : ""}`;
   const left = mainQueue().length;
-  if (!S.running) setStatus(left ? `${left} unasked question${left > 1 ? "s" : ""} ready.` : "New questions will be generated when you start.");
+  if (!S.running && !CANDIDATE)                       // (the admin's practice page only: means nothing to a candidate)
+    setStatus(left ? `${left} unasked question${left > 1 ? "s" : ""} ready.` : "New questions will be generated when you start.");
   renderQuestions();
 }
 

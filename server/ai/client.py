@@ -128,6 +128,37 @@ def groq_backup(fn, label="gemini"):
             return fn()
 
 
+@contextlib.contextmanager
+def ctx_chars(n):
+    """context() in this block keeps n characters per field (a call with long rules of its own, sent to Groq)."""
+    old = getattr(_local, "ctx", None)
+    _local.ctx = n
+    try:
+        yield
+    finally:
+        _local.ctx = old
+
+
+def gemini_first(make, label="gemini"):
+    """make() builds its prompt and calls call(): run on Gemini first, with the whole resume and JD and a short wait
+    (writing questions: Gemini grounds them better, and they're made ahead, so nobody waits on the few seconds);
+    if Gemini is busy, once more with Groq first (smaller context) and Gemini after it."""
+    was = getattr(_local, "live", False)
+    _local.live = False                               # (not live: call() goes to Gemini, context() is full size)
+    try:
+        with hurry():
+            return make()
+    except GeminiBusy:
+        if not groq.enabled():
+            raise
+        print(f"[{label}] Gemini is busy: trying Groq", flush=True)
+        _local.live = True
+        with hurry():
+            return make()
+    finally:
+        _local.live = was
+
+
 def groq_now():
     """Is this call one for Groq? (a key, and live work unless GROQ_USE=all)"""
     return groq.enabled() and (config.GROQ_USE == "all" or getattr(_local, "live", False))
@@ -179,7 +210,7 @@ def call(prompt, schema, parts=None, model=None):
 
 def context(s):
     """Shared interview context block from a session row."""
-    n = config.GROQ_CTX_CHARS if groq_now() else config.MAX_CTX_CHARS   # (Groq's free plan: small requests)
+    n = getattr(_local, "ctx", None) or (config.GROQ_CTX_CHARS if groq_now() else config.MAX_CTX_CHARS)   # (Groq's free plan: small requests)
     t = lambda x: (x or "")[:n]
     return (
         f"COMPANY: {s.get('company') or 'n/a'}\n"

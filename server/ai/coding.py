@@ -3,7 +3,7 @@ import json
 
 from google.genai import types
 
-from .client import call, context
+from .client import call, context, gemini_first
 from .schemas import CODE_REVIEW, CODING_PLAN, CODING_PROBLEM
 
 
@@ -25,7 +25,12 @@ def plan_coding_questions(session, skills, n_each=3):
 
 
 def generate_coding_problem(session, avoid_titles=(), difficulty="medium", focus=""):
-    """One self-contained coding problem for a mock interview, to be answered in a plain text box."""
+    """One self-contained coding problem for a mock interview, to be answered in a plain text box. Gemini first,
+    Groq if Gemini is busy (it's written while the interview's first questions run: see client.gemini_first)."""
+    return gemini_first(lambda: _problem(session, avoid_titles, difficulty, focus), "coding")
+
+
+def _problem(session, avoid_titles, difficulty, focus):
     prompt = (
         f"{context(session)}\n"
         f"Write ONE {difficulty} coding interview problem for this candidate and role{f' focusing on: {focus}' if focus else ''}. "

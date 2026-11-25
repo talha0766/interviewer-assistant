@@ -12,7 +12,7 @@ from .. import config
 from .audio import transcribe_prompt
 from . import groq
 from .audio import whisper
-from .client import SYSTEM, call
+from .client import SYSTEM, call, ctx_chars
 from .questions import TURN_RULES, answer_prompt
 from .schemas import ANSWER_EVAL_PRACTICE, HEARD, HEARD_INTEGRITY, TURN_KINDS
 
@@ -141,10 +141,18 @@ def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=N
     segs = whisper(session, audio, mime, "Candidate", recent, keep_fillers=True)
     if not segs:
         return None
+    with ctx_chars(config.GROQ_HEAR_CTX_CHARS):           # (long rules: less of the resume and JD, to fit Groq's limit)
+        prompt = _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, browser)
+    out = groq.chat_json(SYSTEM, prompt, HEARD_TEXT, label="hear")
+    out["segments"] = segs
+    return _finish_fast(out)
+
+
+def _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, browser):
     clip = "\n".join(f"{i}. ({s['start_sec']:.1f}-{s.get('end_sec', s['start_sec']):.1f} s) {s['text']}"
                      for i, s in enumerate(segs, 1))
     gaps = [round(b["start_sec"] - a.get("end_sec", a["start_sec"]), 1) for a, b in zip(segs, segs[1:])]
-    prompt = (
+    return (
         "STEP 1, THE CANDIDATE'S SPOKEN REPLY, transcribed by speech recognition (numbered segments with seconds from "
         "the start of the clip; fillers in braces):\n" + clip
         + (f"\nPauses between segments: {', '.join(f'{g:g} s' for g in gaps)}." if gaps else "")
@@ -158,8 +166,9 @@ def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=N
         .replace("{model}", _model_answer(q))
         + _browser(browser)
     )
-    out = groq.chat_json(SYSTEM, prompt, HEARD_TEXT, label="hear")
-    out["segments"] = segs
+
+
+def _finish_fast(out):
     integ = out.get("integrity", {})
     guess = integ.get("reading", 0) or 0                 # from text alone: a weak guess (it can't hear the pace or the
     integ["reading"] = min(guess, TEXT_READING_CAP)      # pauses), so it can't flag or ask a check question on its own;
