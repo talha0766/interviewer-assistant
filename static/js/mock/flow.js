@@ -191,6 +191,7 @@ const ACKS = ["Mm-hm.", "Okay.", "Right.", "Mm-hm, okay."], ACK_AFTER_MS = 900; 
 const HOLD_FIRST = ["Give me just a moment to pull up the first question.", "Sorry, this is taking a little longer than usual. Thanks for bearing with me."];
 const HOLD_NEXT = ["One moment.", "Sorry, just a little longer."];
 const HOLD_CODING = ["Give me a moment to pull up the coding problem.", "Sorry, it's taking a little longer than usual. Nearly there."];
+const PROBE_REPLY = new Set(["clarify", "repeat", "dont_know", "meta", "check"]);   // remarks mid-coding worth answering
 const HOLD_RETRY = ["Sorry, the connection seems a bit slow. Bear with me a moment.",
                     "Still working on it. Thanks for your patience.", "Almost there, just a little longer."];
 const HOLD_ANSWER = ["Give me a second to think about that.", "Sorry, this is taking me a little longer than usual."];
@@ -348,7 +349,9 @@ async function askThread(q, lead, depth, check = false) {
       try { res = await submitAnswer(stored, r, true); } catch (e) { toast("⚠ " + e.message, 6000); }
       const t = res?.turn;
       if (t?.kind === "skip") { await say(t.reply || "Sure, let's move on."); return; }
-      if (t) await say(t.reply || "Sorry, I didn't catch that. Could you say it again?");
+      // only a real request gets a reply (a question about the problem, "repeat that", "I don't know", a meta
+      // question). Thinking aloud, mumbling, keyboard noise heard as words: no reply, they keep coding undisturbed
+      if (t && PROBE_REPLY.has(t.kind) && t.reply) await say(t.reply);
       continue;                                         // thinking aloud is kept for grading; keep listening
     }
     if (!r.spoke && !r.typed) { toast("No answer heard or typed. Moving on."); return; }
@@ -416,6 +419,9 @@ async function askThread(q, lead, depth, check = false) {
     }
     break;
   }
+  if (stored.coding && !depth) {                       // the solution is in: the problem and the code leave the screen,
+    showProblem(null); $("#typed").value = "";         // the interviewer is full size again, and the follow-ups are a
+  }                                                    // conversation (a pause ends an answer, as with any question)
   if (check) return;                                   // a check question gets no follow-ups of its own
   if (chk && !S.stop) await askCheck(stored, chk, depth);   // outside the follow-up count
   if (ev?.status === "not_answered" && depth === 0) return "unanswered";

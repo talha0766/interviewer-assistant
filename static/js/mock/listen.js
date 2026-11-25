@@ -14,6 +14,7 @@ import { MAX_ANSWER_SEC, S, clock } from "./state.js";
 // (speech around 0.01) still counts in a quiet room, and a noisy room raises the bar by itself.
 const SENS = { high: [0.004, 2.0], normal: [0.006, 2.5], low: [0.020, 3.5] };   // [minimum level, × noise floor]
 const HISTORY = 300;                                                              // 30 s of 100 ms readings
+const CODING_MIN = 0.015;      // while coding, keyboard noise is around: a higher bar for what counts as speech
 const NEAR_SPEECH_MS = 2000;   // softer sound this soon after real speech still counts as talking (see listen)
 const SOFT = 0.6;              // ...if it's above this share of the threshold
 export function speechThreshold() {
@@ -105,6 +106,9 @@ export function listen(long = false, { patient = false } = {}) {
                                              // computer, runs this less often than every 100 ms)
     const began = () => { firstAt ??= Date.now(); };
     $("#typed").addEventListener("input", began, { once: true });
+    let typedAt = 0;                                     // (coding: a "remark" right after typing is the keyboard)
+    const onType = () => { typedAt = Date.now(); };
+    $("#typed").addEventListener("input", onType);
     const rec = new MediaRecorder(S.mic, { mimeType: OPUS });
     rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
     rec.onstop = () => {
@@ -113,7 +117,7 @@ export function listen(long = false, { patient = false } = {}) {
     };
     const meter = setInterval(() => {
       const t = Date.now(), dt = Math.min(1000, Math.max(0, t - tickAt)); tickAt = t;
-      const level = rms(S.micAn, buf), thr = speechThreshold();
+      const level = rms(S.micAn, buf), thr = long ? Math.max(speechThreshold(), CODING_MIN) : speechThreshold();
       remember(level);
       $("#level").style.width = Math.min(100, level * 900) + "%";
       $("#thr").style.left = Math.min(100, thr * 900) + "%";
@@ -142,7 +146,8 @@ export function listen(long = false, { patient = false } = {}) {
       if (nudgeAt && !spoke && !typing && secs >= nudgeAt) finish("silent");
       if (long && spoke && !burstChecked && quietMs >= (cfg().silence || 5) * 1000) {
         burstChecked = true;
-        if (burstMs >= 300 && burstMs <= 6000) finish("probe");   // a short remark, then quiet: check it
+        if (burstMs >= 300 && burstMs <= 6000 && Date.now() - typedAt > 4000 + quietMs) finish("probe");   // a short
+                                                                   // remark, then quiet, not while typing: check it
         burstMs = 0;                                               // long thinking aloud: keep recording
       }
       if (secs >= maxSec) { toast(`That's the ${maxSec / 60}-minute limit for one answer.`); finish("done"); }
@@ -152,7 +157,7 @@ export function listen(long = false, { patient = false } = {}) {
       if (kind) return;
       kind = k; S.finish = null; clearInterval(meter);
       endAt = Date.now() - (k === "done" && pauseEnded ? quietMs : 0);   // ended on a pause: the answer ended when it began
-      $("#typed").removeEventListener("input", began);
+      $("#typed").removeEventListener("input", began); $("#typed").removeEventListener("input", onType);
       $("#level").style.width = "0"; $("#timer").textContent = "";
       show(ANSWER_CONTROLS, false);
       rec.stop();
