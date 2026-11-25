@@ -44,6 +44,11 @@ INTEGRITY_DEBUG_SNAPS = os.getenv("INTEGRITY_DEBUG_SNAPS", "1") != "0"   # pictu
 FALLBACK_MODELS = [m.strip() for m in (os.getenv("GEMINI_FALLBACK_MODEL") or (
     "gemini-3.5-flash" if MODEL == "gemini-3.5-flash-lite" else "gemini-3.5-flash-lite")).split(",") if m.strip()]
 FALLBACK_MODEL = FALLBACK_MODELS[0]
+# text and picture calls try these first (Gemma 4 on the same Gemini API key: its own capacity, so it's free of
+# Gemini's "busy" spells); then MODEL and its backups. Audio and PDFs always go to MODEL (Gemma can't hear or read a
+# PDF). Empty = Gemini only.
+TEXT_MODELS = [m.strip() for m in os.getenv("GEMINI_TEXT_MODEL", "gemma-4-31b-it,gemma-4-26b-a4b-it").split(",")
+               if m.strip()]
 MAX_CTX_CHARS = int(os.getenv("MAX_DOC_CHARS", 40000))  # per field (JD / company / resume / other); ~10k tokens
 # Groq (optional): when GROQ_API_KEY is set, text calls, pictures and single-speaker transcription go to Groq first
 # (faster, and no Gemini "busy" waits); Gemini is the fallback, and still does what only it can (server/ai/groq.py).

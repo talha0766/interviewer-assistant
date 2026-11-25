@@ -89,7 +89,7 @@ def typed_ai_check(sid, s, q, typed, bnote, up, entry):
         qn = question_tag(q)
         integrity.say(sid, f"typed answer: AI-like {score}% (Gemini {r.get('ai_like', '?')}%"
                       + (f" +{add}" if add else "") + ")" + (f" · {qn}" if qn else "") + (f" · {note}" if note else ""))
-        if score >= config.INTEGRITY_AUDIO_FLAG:
+        if score >= flag_at("ai_like"):
             integrity.report(sid, "answer", [{"kind": "ai_like", "at": time.time(), "dur": 0,
                                               "detail": "; ".join(filter(None, [f"{score}%", qn, note]))[:120]}])
         integrity.note_answer(sid, {**entry, "ai_like": score, "note": note[:200]})
@@ -123,7 +123,7 @@ def from_audio(sid, q, heard, duration, dlv=None, up=None):
         dur = float(duration) if (duration or "").replace(".", "", 1).isdigit() else 0.0
         events = [{"kind": k, "at": time.time() - dur, "dur": dur,
                    "detail": "; ".join(filter(None, [f"{pct[k]}%", qn, sig.get("note", "")]))[:120]}
-                  for k in AUDIO_FLAGS if pct[k] >= config.INTEGRITY_AUDIO_FLAG]
+                  for k in AUDIO_FLAGS if pct[k] >= flag_at(k)]
         if events:
             integrity.report(sid, "audio", events)
         return pct
@@ -152,7 +152,7 @@ def listen_later(sid, s, q, audio, said, latency, duration, pct, entry):
         dur = float(duration) if (duration or "").replace(".", "", 1).isdigit() else 0.0
         events = [{"kind": k, "at": time.time() - dur, "dur": dur,
                    "detail": "; ".join(filter(None, [f"{new[k]}%", qn, r.get("note", "")]))[:120]}
-                  for k in new if new[k] >= config.INTEGRITY_AUDIO_FLAG > old.get(k, 0)]   # (not flagged already)
+                  for k in new if new[k] >= flag_at(k) > old.get(k, 0)]   # (not flagged already)
         if events:
             integrity.report(sid, "audio", events)
         integrity.note_answer(sid, {**entry, **new, "note": "; ".join(filter(None, [entry.get("note"), r.get("note")]))[:200]})
@@ -160,14 +160,21 @@ def listen_later(sid, s, q, audio, said, latency, duration, pct, entry):
         traceback.print_exc()
 
 
+def flag_at(kind):
+    """The score from which a voice/answer sign is flagged: AI-like and read-out are judged from the words, so they
+    need more (see CHECK_AUDIO); another voice and typing are heard, so INTEGRITY_AUDIO_FLAG."""
+    return max(config.INTEGRITY_AUDIO_FLAG, CHECK_AUDIO) if kind in ("ai_like", "reading") else config.INTEGRITY_AUDIO_FLAG
+
+
 # ---------------------------------------------------------------- the check question
 # When an answer looks pasted in or read out, the interviewer asks one question about what they submitted (written by
 # the grader: evaluation.check_question), whatever the follow-up setting, and its grade says whether they could
 # explain it. Only on signs known when the answer arrives; at most MAX_CHECKS per interview, never on a check.
-MAX_CHECKS = 3
+MAX_CHECKS = 2               # check questions in a whole interview: after two, it just moves on
 CHECK_PASTED = 0.5          # this share of a typed answer pasted in (of at least CHECK_MIN_CHARS)
 CHECK_MIN_CHARS = 60
-CHECK_AUDIO = 60            # or a spoken answer's reading / AI-like score (0-100)
+CHECK_AUDIO = 75            # or a spoken answer's reading / AI-like score (0-100)
+CHECKS_PER_QUESTION = 2     # (so a single question can use both; the interview total is MAX_CHECKS)
 CHECK_LEADS = ["I'd like to understand your answer a bit better. ", "Let me ask about something you said. ",
                "One thing about your answer. ", ""]
 
@@ -176,8 +183,18 @@ def needs_check(sid, q, sig, typed, pct):
     """-> why this answer gets a check question ("" = it doesn't)."""
     if q.get("check"):
         return ""
-    if sum(1 for x in db.get_questions(sid) if x.get("check")) >= MAX_CHECKS:
+    qs = db.get_questions(sid)
+    if sum(1 for x in qs if x.get("check")) >= MAX_CHECKS:
         return ""
+    by_id = {x["id"]: x for x in qs}
+    def root(x):                                      # the main question a follow-up or check belongs to
+        seen = set()
+        while x and x.get("parent_id") and x["parent_id"] in by_id and x["id"] not in seen:
+            seen.add(x["id"]); x = by_id[x["parent_id"]]
+        return (x or {}).get("id")
+    mine = root(by_id.get(q.get("id"), q))
+    if sum(1 for x in qs if x.get("check") and root(x) == mine) >= CHECKS_PER_QUESTION:
+        return ""                                     # (one per main question: not a string of them on one topic)
     if typed and len(typed) >= CHECK_MIN_CHARS and (sig or {}).get("pasted", 0) >= CHECK_PASTED * len(typed):
         return f"pasted {min(100, round(100 * sig['pasted'] / len(typed)))}% of the answer"
     for k, name in (("reading", "sounded read out"), ("ai_like", "sounded AI-written")):

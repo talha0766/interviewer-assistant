@@ -48,7 +48,7 @@
     </div>
     <button id="fullBtn" class="ghost fullbtn hidden" title="This interview runs in full screen">⤢ Back to full screen</button>
     <div id="caption" class="caption"></div>
-    <pre id="problem" class="problem hidden"></pre>
+    <div id="problem" class="problem hidden"></div>
     <div class="status"><span id="status">Loading…</span><span class="meter" title="Mic level. The dark mark is where speech starts: anything below it (background noise) is ignored."><i id="level"></i><b id="thr"></b></span><span id="timer"></span></div>
     <div class="row controls">
       <button id="startBtn">▶ Start interview</button>
@@ -98,7 +98,8 @@
           <select id="sView"><option value="head">Head</option><option value="upper" selected>Chest up</option>
             <option value="mid">Waist up</option><option value="full">Full body</option></select></label>
         <label class="only3d">Background
-          <select id="sBackground"><option value="office" selected>Office</option><option value="room">Living room</option>
+          <select id="sBackground">{% set photos = background_photos() %}{% for v, label in photos %}<option value="{{ v }}"{{ " selected" if loop.first }}>{{ label }}</option>{% endfor %}
+            <option value="office"{{ "" if photos else " selected" }}>Office</option><option value="room">Living room</option>
             <option value="plain">Plain</option></select></label>
         <label class="only3d" title="Positive = mouth moves later. Use it if the mouth runs ahead of the voice (e.g. Bluetooth headphones).">Lip-sync
           <span class="row"><input id="sLipsync" type="range" min="-300" max="300" step="10" value="0"><span id="lipsyncVal">0 ms</span></span></label>

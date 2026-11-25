@@ -1,6 +1,6 @@
 // Watches a candidate in a video track and reports flags: no face, more than one person, looking away (with the
-// direction), short glances, a phone in view, camera dark or covered. Runs Google's MediaPipe in this browser
-// (files served from /mp/, see server/services/integrity.py); no video leaves the page.
+// direction), short glances, a phone in view, camera dark or covered. Runs Google's MediaPipe (faces) and YOLOX
+// (phones, see yolox.js) in this browser (files served from /mp/, see server/services/integrity.py); no video leaves the page.
 //
 //   const w = await watchFaces(track, { source: "camera", onEvent: (e) => ... });
 //   w.active()   // what is going on right now: [{kind, dir, for}]
@@ -10,6 +10,8 @@
 // source "meeting" = the meeting tab (other people's tiles may be in the picture, and it's blurrier): only faces at
 // least 40% the size of the biggest count, and eye direction isn't used. source "camera" = the candidate's webcam.
 // Flag: {kind, at (epoch s), dur (s), dir: left|right|up|down (the candidate's own left/right), detail}
+
+import { yoloxDetector } from "./yolox.js";
 
 const MP = "/mp";
 const FPS = { camera: 8, meeting: 4 };               // face checks a second (the webcam: fast enough for short glances)
@@ -43,17 +45,21 @@ function vision() {
     };
     const face = await make(mp.FaceLandmarker, { baseOptions: { modelAssetPath: `${MP}/face_landmarker.task` },
       numFaces: 4, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
-    // phones: EfficientDet-Lite2 (better with small objects), or the smaller Lite0 if that one can't load
+    // phones: YOLOX-Tiny (yolox.js: far fewer headphones and hands taken for phones); MediaPipe's EfficientDet-Lite2,
+    // or the smaller Lite0, if it can't load
     let objects = null, objectsModel = "", objectsFile = "";
     const objOpts = (m) => ({ baseOptions: { modelAssetPath: `${MP}/${m}.tflite` },
                               scoreThreshold: DETECT_MIN, categoryAllowlist: ["cell phone", "person"] });
-    for (const m of ["efficientdet_lite2", "efficientdet_lite0"]) {
+    try { objects = await yoloxDetector({ scoreThreshold: DETECT_MIN }); objectsModel = "YOLOX-Tiny"; objectsFile = "yolox"; }
+    catch (e) { console.warn("phone check: YOLOX", e); }
+    for (const m of objects ? [] : ["efficientdet_lite2", "efficientdet_lite0"]) {
       objects = await make(mp.ObjectDetector, objOpts(m)).catch((e) => { console.warn("phone check:", m, e); return null; });
       if (objects) { objectsModel = m === "efficientdet_lite2" ? "Lite2" : "Lite0"; objectsFile = m; break; }
     }
     // the same detector on the CPU: for when the GPU one gives nothing (another 3D scene on the page, e.g. the
     // interviewer's avatar, can leave it blind) or keeps failing
-    const objectsOnCpu = () => make(mp.ObjectDetector, objOpts(objectsFile), ["CPU"]);
+    const objectsOnCpu = () => objectsFile === "yolox" ? yoloxDetector({ device: "wasm", scoreThreshold: DETECT_MIN })
+                                                       : make(mp.ObjectDetector, objOpts(objectsFile), ["CPU"]);
     return { face, objects, objectsModel, objectsOnCpu };
   })();
   visionP.catch(() => { visionP = null; });
@@ -173,7 +179,7 @@ const phoneSnapshot = (img, dets) => snapshot(img, phoneMarks(dets));   // (kept
 // ignoreFace(signature) -> true to leave a face out (the interviewer's own avatar in the meeting picture).
 export async function watchFaces(track, { source = "camera", onEvent = () => {}, onSnapshot = null, ignoreFace = null } = {}) {
   let { face, objects, objectsModel, objectsOnCpu } = await vision();
-  let objDelegate = "GPU", objErrors = 0, objErr = "", objChecks = 0, objBlind = 0, personChecks = 0;
+  let objDelegate = objects?.delegate || "GPU", objErrors = 0, objErr = "", objChecks = 0, objBlind = 0, personChecks = 0;
   const recent = [];                                   // [time, best phone score] of the last 30 s of phone checks
   const toCpu = async (why) => {                       // once: rebuild the phone/person detector on the CPU
     if (objDelegate === "CPU") return;
@@ -284,7 +290,7 @@ export async function watchFaces(track, { source = "camera", onEvent = () => {},
       if (objects && !meeting && n % Math.max(1, Math.round(rate / PHONE_PER_S)) === 0) {
         // phones and other people's bodies (not in the meeting picture: too small, and the presented avatar is a person)
         let all = [];
-        try { all = objects.detectForVideo(img, ts).detections || []; objErrors = 0; objChecks++; }
+        try { all = (await objects.detectForVideo(img, ts)).detections || []; objErrors = 0; objChecks++; }   // (YOLOX: async)
         catch (e) {
           objErr = e.message || String(e);
           if (++objErrors >= 3) toCpu("it failed 3 times: " + objErr);

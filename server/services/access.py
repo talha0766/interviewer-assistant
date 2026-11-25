@@ -179,7 +179,7 @@ def _flag_count(sid):
     """Integrity flags worth a look (not glances, not ones Gemini rejected) in the interview's latest round."""
     from . import integrity
     try:
-        _, ev = integrity.merged(sid)
+        _, ev = integrity.merged(sid, integrity.shown_rec(sid))
     except Exception:
         return 0
     return sum(e["kind"] not in ("glance", "phone_not", "people_not") for e in ev)

@@ -29,7 +29,7 @@ from .integrity_files import MP_FILES, mp_file, warm  # noqa: F401
 from .integrity_link import allows, make_link, sid_for_token  # noqa: F401
 from .integrity_pictures import SNAP_DIR, save_snapshot, snapshot_path  # noqa: F401
 from .integrity_timeline import (LABEL, answers_report, answers_report_rows, counts, forget_spots,  # noqa: F401
-                                 markdown, merged, print_flag as _print_flag, same_spots, spot_text, summary,
+                                 markdown, merged, print_flag as _print_flag, same_spots, shown_rec, spot_text, summary,
                                  _note_new_spots)
 
 _say = say
@@ -48,7 +48,21 @@ def start(sid, t0, waiting=False):
          else "interview started: times count from here, earlier flags cleared")
     t0, old = float(t0 or time.time()), _rec(sid)
     still = [{**e, "at": t0} for e in old.get("events", []) if e.get("kind") in STANDING][:len(STANDING)]
-    db.set_artifact(sid, "integrity", {"t0": t0, "events": still, "snapshots": old.get("snapshots", [])})
+    earlier = list(old.get("earlier") or [])
+    if has_checks(old):                              # the round before had checks: kept, not wiped (the report shows
+        earlier = (earlier + [{k: old.get(k) for k in ("t0", "events", "answers", "ended")}])[-EARLIER_KEEP:]   # it
+    db.set_artifact(sid, "integrity", {"t0": t0, "events": still, "snapshots": old.get("snapshots", []),  # until the
+                                       **({"earlier": earlier} if earlier else {})})                       # new one has)
+
+
+EARLIER_KEEP = 5      # earlier rounds' checks kept per interview
+
+
+def has_checks(rec):
+    """Did this round record anything beyond the standing flags (an answer read-out, a flag after it began)?"""
+    t0 = rec.get("t0") or 0
+    return bool(rec.get("answers")) or any(e.get("kind") not in STANDING and e.get("at", 0) + e.get("dur", 0) >= t0
+                                           for e in rec.get("events") or [])
 
 
 @_locked
@@ -140,7 +154,7 @@ def _phone_debug(sid, cur, prev):
     if info.get("faces") is not None and not cur["model_said"]:
         cur["model_said"] = True
         m = info.get("phoneModel")
-        _say(sid, "camera: phone detector " + (f"loaded (EfficientDet-{m})" if isinstance(m, str) and m
+        _say(sid, "camera: phone detector " + (f"loaded ({m if m.startswith('YOLOX') else 'EfficientDet-' + m})" if isinstance(m, str) and m
                                                else "loaded" if m else "NOT loaded (no phone checks)"))
     if info.get("phoneDelegate") and info.get("phoneDelegate") != pinfo.get("phoneDelegate") and pinfo:
         _say(sid, f"camera: phone detector moved to the {info['phoneDelegate']}")

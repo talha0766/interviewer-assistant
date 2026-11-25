@@ -30,6 +30,9 @@ def create_app():
     from . import routes
     routes.register(app)
 
+    from .services import backgrounds
+    app.jinja_env.globals["background_photos"] = backgrounds.photos   # Background list: photos in static/avatar3d/backgrounds
+
     from .services import access
 
     import re

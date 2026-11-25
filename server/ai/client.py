@@ -61,10 +61,15 @@ class GeminiBusy(RuntimeError):
     """Every model we tried was overloaded. The message is shown to the user as is."""
 
 
+_refused = set()       # text models that turned a request down as unsupported (not busy): skipped from then on
+
+
 def models_to_try(model=None):
-    """Main model first, then the backups, without repeats."""
+    """Text and picture calls (no model named): TEXT_MODELS (Gemma) first, then the main model and its backups.
+    A named model (audio, PDFs): that one, then the backups. Without repeats."""
     out = []
-    for m in [model or config.MODEL, *config.FALLBACK_MODELS, config.MODEL]:
+    first = [m for m in config.TEXT_MODELS if m not in _refused] if model is None else []
+    for m in [*first, model or config.MODEL, *config.FALLBACK_MODELS, config.MODEL]:
         if m and m not in out:
             out.append(m)
     return out
@@ -76,14 +81,23 @@ def generate(contents, cfg, model=None, label="gemini"):
     models = models_to_try(model)
     last = None
     waits = getattr(_local, "waits", None) or WAITS
-    for i, wait in enumerate(waits):
-        m = models[i % len(models)]
-        if wait:
-            time.sleep(wait)
+    i = k = 0                                         # i = attempt (waits[i] before it), k = which model
+    waited = -1                                       # (a refused model's replacement goes at once: no second wait)
+    while i < len(waits):
+        m = models[k % len(models)]
+        if waits[i] and waited != i:
+            time.sleep(waits[i])
+        waited = i
         try:
             return client().models.generate_content(model=m, contents=contents, config=cfg)
         except Exception as e:
             if isinstance(e, genai.errors.APIError):
+                if e.code in (400, 404) and m in config.TEXT_MODELS and len(models) > 1:
+                    _refused.add(m)                 # (Gemma doesn't do what this call asks): not again; next model,
+                    models = [x for x in models if x != m]   # straight away, without using up an attempt
+                    print(f"[{label}] {m} can't do this ({e.code}: {str(getattr(e, 'message', e))[:120]}); "
+                          f"using {', '.join(models)}", flush=True)
+                    continue
                 if e.code not in BUSY:
                     raise
                 why = str(e.code)
@@ -92,9 +106,10 @@ def generate(contents, cfg, model=None, label="gemini"):
             else:
                 raise
             last = e
-            nxt = models[(i + 1) % len(models)]
-            if i + 1 < len(waits):
-                print(f"[{label}] {m}: {why}; trying {nxt} in {waits[i + 1]:g}s", flush=True)
+            i += 1; k += 1
+            nxt = models[k % len(models)]
+            if i < len(waits):
+                print(f"[{label}] {m}: {why}; trying {nxt} in {waits[i]:g}s", flush=True)
     code = getattr(last, "code", "timeout")
     raise GeminiBusy(f"Gemini is busy right now ({code}): tried {', '.join(models)} {len(waits)} times. "
                      "This usually passes in a minute or two; please try again.") from last
@@ -250,7 +265,7 @@ READ_CODE = ("This is a screenshot of a video call. The candidate is sharing the
 def ocr(data: bytes, mime: str) -> str:
     """Read a scanned PDF or an image (resume photo, screenshot of a JD) into plain text."""
     resp = generate(
-        cfg=None, label="ocr",
+        cfg=None, label="ocr", model=None if mime.startswith("image/") else config.AUDIO_MODEL,   # (PDFs: Gemini)
         contents=[types.Part.from_bytes(data=data, mime_type=mime),
                   "Transcribe all text in this document faithfully, preserving headings, bullet points and "
                   "table rows (use ' | ' between cells). Output only the text, no commentary."],

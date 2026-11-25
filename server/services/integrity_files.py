@@ -9,6 +9,7 @@ from .. import config
 
 MP_VERSION = "1.2.3"
 _NPM = f"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@{MP_VERSION}"
+_ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist"
 MP_FILES = {
     "vision_bundle.mjs": f"{_NPM}/vision_bundle.mjs",
     "vision_wasm_internal.js": f"{_NPM}/wasm/vision_wasm_internal.js",
@@ -19,13 +20,18 @@ MP_FILES = {
         "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/latest/efficientdet_lite2.tflite",
     "efficientdet_lite0.tflite":
         "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
+    # the phone check: YOLOX-Tiny (Megvii, Apache-2.0) on ONNX Runtime Web (MIT), see static/js/integrity/yolox.js
+    "yolox_tiny.onnx": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
+    "ort.webgpu.min.mjs": f"{_ORT}/ort.webgpu.min.mjs",
+    "ort-wasm-simd-threaded.asyncify.mjs": f"{_ORT}/ort-wasm-simd-threaded.asyncify.mjs",
+    "ort-wasm-simd-threaded.asyncify.wasm": f"{_ORT}/ort-wasm-simd-threaded.asyncify.wasm",
 }
 MP_DIR = config.ROOT / "models" / "mediapipe"
 _dl_lock = threading.Lock()
 
 
 def mp_file(name) -> Path:
-    """Local path of a MediaPipe file, downloading it the first time (about 30 MB in all)."""
+    """Local path of a MediaPipe / YOLOX file, downloading it the first time (about 80 MB in all)."""
     if name not in MP_FILES:
         raise LookupError(name)
     path = MP_DIR / MP_VERSION / name
@@ -33,7 +39,7 @@ def mp_file(name) -> Path:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             print(f"[integrity] downloading {name} (first time only)…", flush=True)
-            r = requests.get(MP_FILES[name], timeout=120)
+            r = requests.get(MP_FILES[name], timeout=300)
             r.raise_for_status()
             tmp = path.with_suffix(path.suffix + ".part")
             tmp.write_bytes(r.content)

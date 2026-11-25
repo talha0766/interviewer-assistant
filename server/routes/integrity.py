@@ -74,6 +74,10 @@ def start(sid):
     need_session(sid)
     if not access.may_run(sid):
         return jsonify({"error": "not allowed"}), 403
+    c = access.candidate(sid)
+    if c and c.get("status") == "finished":          # a link interview that's over: its checks stay as they are
+        print(f"[integrity {sid}] ignored a restart: this candidate's interview is finished", flush=True)
+        return jsonify({"error": "this interview is finished"}), 409
     integrity.start(sid, body().get("t0") or time.time(), waiting=bool(body().get("waiting")))
     return jsonify({"ok": True})
 

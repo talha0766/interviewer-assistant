@@ -97,7 +97,7 @@ Open an interview and click **🎙 Mock**. A simple 2D avatar asks this intervie
 ### 3D interviewers
 Settings → **Interviewer** offers four 3D people (TalkingHead, from the avatar-3d app) or the simple 2D cartoon.
 3D ones talk with real lip sync, blink, gesture, wave hello and give a thumbs-up for strong answers. View
-(head / chest / waist / full body), background (office / living room / plain) and a lip-sync offset slider
+(head / chest / waist / full body), background (office / living room / plain, or a photo: any .jpg / .png / .webp put in `static/avatar3d/backgrounds/`) and a lip-sync offset slider
 (for Bluetooth headphones) are in Settings too.
 - **Voice:** Kokoro runs on this server (`server/voice/kokoro.py`) and also works out the timed mouth shapes
   (`server/voice/visemes.py`, copied from avatar-3d). It needs `pip install kokoro-onnx numpy` and the model files:
@@ -144,7 +144,7 @@ static/
   js/overlay/main.js
   js/mock/                 main.js + state, settings, interviewer, avatar2d, voice, kokoro-worker,
                            listen, flow, feedback, ui, namecard (bot), integrity + controls_integrity
-  js/integrity/            face.js (MediaPipe face checks), check.js (the candidate's camera page)
+  js/integrity/            face.js (MediaPipe face checks), yolox.js (YOLOX-Tiny phone check), check.js (the candidate's camera page)
   avatar3d/                TalkingHead 3D interviewers (unchanged)
 ```
 The browser files are plain ES modules (no build step). In the mock page's console, `window.mock` gives you

@@ -88,7 +88,7 @@ def _row(s):
     qs = [q for q in db.get_questions(sid) if q.get("asked") and not q.get("parent_id")]
     grades = [(q.get("evaluation") or {}).get("score") for q in qs]
     grades = [g for g in grades if isinstance(g, (int, float))]
-    _, ev = integrity.merged(sid)
+    _, ev = integrity.merged(sid, integrity.shown_rec(sid))
     kinds = integrity.counts(ev)
     flags = {SERIOUS[k]: n for k, n in kinds.items() if k in SERIOUS}
     ai_rows = [r for r in integrity.answers_report_rows(sid) if r.get("verdict") == "likely"]

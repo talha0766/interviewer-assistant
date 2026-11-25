@@ -66,9 +66,19 @@ def _rejected_by_picture(rec, e):
     return None
 
 
-def merged(sid):
-    """Flags from both sources, cross-checked. -> (t0, [event + {"confirmed": bool}])"""
+def shown_rec(sid):
+    """The record the report shows: this round's, or, while it has no checks yet (just started, or restarted after
+    the interview by mistake), the latest earlier round's."""
+    from .integrity import has_checks
     rec = _rec(sid)
+    if has_checks(rec) or not rec.get("earlier"):
+        return rec
+    return {**rec["earlier"][-1], "snapshots": rec.get("snapshots", []), "events": rec["earlier"][-1].get("events") or []}
+
+
+def merged(sid, rec=None):
+    """Flags from both sources, cross-checked. -> (t0, [event + {"confirmed": bool}])"""
+    rec = rec or _rec(sid)
     t0, ev = rec.get("t0"), sorted(rec["events"], key=lambda e: e["at"])
     if t0:
         ev = [e for e in ev if e["at"] + e["dur"] >= t0]
@@ -167,12 +177,12 @@ def forget_spots(sid):
     _spots_said.pop(sid, None)
 
 
-AI_LIKELY, AI_POSSIBLE = 60, 35        # AI-like score: "likely" / "possible" an AI-written or read-out answer
+AI_LIKELY, AI_POSSIBLE = 75, 50        # AI-like score: "likely" / "possible" an AI-written or read-out answer
 
 
 def answers_report_rows(sid):
     """answers_report's rows with each one's question id (for the scorecard)."""
-    rec = _rec(sid)
+    rec = shown_rec(sid)
     rows, _ = answers_report(rec)
     return [dict(r, qid=a.get("qid")) for r, a in zip(rows, rec.get("answers") or [])]
 
@@ -209,11 +219,12 @@ def answers_report(rec):
 
 def summary(sid):
     """The report's integrity section as data, for the mock page: counts, patterns, timeline, snapshots."""
-    t0, ev = merged(sid)
+    rec = shown_rec(sid)
+    t0, ev = merged(sid, rec)
     rel = lambda t: max(0, round(t - (t0 or t)))
-    snaps = [dict(x, t=rel(x["at"])) for x in _rec(sid).get("snapshots", [])
+    snaps = [dict(x, t=rel(x["at"])) for x in rec.get("snapshots", [])
              if (not t0 or x["at"] >= t0) and x["kind"] != "phone_maybe"]
-    answers, answers_line = answers_report(_rec(sid))
+    answers, answers_line = answers_report(rec)
     return {
         "answers": answers, "answers_line": answers_line,
         "sources": sorted({e["src"] for e in ev}),
@@ -231,8 +242,9 @@ def summary(sid):
 
 def markdown(sid):
     """The report's "Integrity checks" section ([] if nothing was watched)."""
-    t0, ev = merged(sid)
-    answers, answers_line = answers_report(_rec(sid))
+    rec = shown_rec(sid)
+    t0, ev = merged(sid, rec)
+    answers, answers_line = answers_report(rec)
     if not ev and not answers:
         return []
     srcs = sorted({e["src"] for e in ev})

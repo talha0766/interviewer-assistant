@@ -15,8 +15,14 @@ import { AVATARS, DEFAULT_AVATAR, DEFAULT_VIEW } from "./avatars.js";
 import { buildRoom, PLAIN_LIGHTING, ROOM_LIGHTING } from "./room.js";
 import { buildOffice } from "./office.js";
 
+const DRAG_TO_TURN = false;   // the interviewer can't be turned or moved by dragging (an interview, not a viewer)
+
 export const BACKGROUNDS = { room: "Living room", office: "Office", plain: "Plain" };
 const BUILDERS = { room: buildRoom, office: buildOffice };   // 3D backgrounds; "plain" has none
+// "photo:<file>": a photo from static/avatar3d/backgrounds/ behind the interviewer, the way a video-call app puts a
+// person in front of a background picture (the 3D canvas is transparent where there's no avatar)
+const PHOTO = /^photo:[\w.-]+\.(jpe?g|png|webp)$/i;
+const known = (name) => !!BACKGROUNDS[name] || PHOTO.test(name || "");
 
 const CSS = `
 .th { position:relative; width:100%; height:100%; border-radius:16px; overflow:hidden;
@@ -50,7 +56,7 @@ export class Avatar3D {
     this.pending = null;               // resolves the current speakAudio() promise
     this.lipsyncOffsetMs = lipsyncOffsetMs;
     this.view = view;
-    this.background = BACKGROUNDS[background] ? background : "room";
+    this.background = known(background) ? background : "room";
     this.avatarLight = avatarLight;    // 1 = the values in room.js; 0.5 = half as bright, 1.5 = half as bright again
     this.facing = { turn: 0, tilt: 0, cameraY: 0 };   // see setFacing()
     this.roomLight = roomLight;
@@ -58,7 +64,7 @@ export class Avatar3D {
       lipsyncModules: ["en"],          // only used when no mouth shapes come with the audio
       lipsyncLang: "en",
       cameraView: view,
-      cameraRotateEnable: false,       // the camera stays put: dragging turns the avatar instead (see turnable)
+      cameraRotateEnable: false,       // the camera stays put, and the avatar can't be dragged round (see turnable)
       cameraPanEnable: false,
       cameraZoomEnable: false,
       // calm, like an interviewer: mostly looking at you, small head movements, little shifting about
@@ -97,14 +103,14 @@ export class Avatar3D {
     }
   }
 
-  // Drag left/right on the avatar to turn it around; the room stays still. When you let go it turns
+  // (Off: DRAG_TO_TURN.) Drag left/right on the avatar to turn it around; the room stays still. When you let go it turns
   // back to face you after a moment (SPRING_DELAY_MS; set to Infinity to make it stay where you leave it).
   turnable() {
     const SPRING_DELAY_MS = 1500, SPEED = 0.01;   // SPEED: radians turned per pixel dragged
     let yaw = 0, dragging = false, lastX = 0, releasedAt = 0;
     const el = this.root;
-    el.style.cursor = "grab"; el.style.touchAction = "pan-y";
-    el.addEventListener("pointerdown", (e) => {
+    if (DRAG_TO_TURN) { el.style.cursor = "grab"; el.style.touchAction = "pan-y"; }
+    if (DRAG_TO_TURN) el.addEventListener("pointerdown", (e) => {
       dragging = true; lastX = e.clientX; el.setPointerCapture(e.pointerId); el.style.cursor = "grabbing";
     });
     el.addEventListener("pointermove", (e) => {
@@ -160,10 +166,13 @@ export class Avatar3D {
     }
   }
 
-  // "room" / "office": a 3D room, lit with ROOM_LIGHTING (room.js). "plain": the dark backdrop with
-  // TalkingHead's default lights.
+  // "room" / "office": a 3D room, lit with ROOM_LIGHTING (room.js). "photo:<file>": the photo, with the same room
+  // lighting on the avatar. "plain": the dark backdrop with TalkingHead's default lights.
   setBackground(name) {
-    this.background = BACKGROUNDS[name] ? name : "room";
+    this.background = known(name) ? name : "room";
+    const photo = PHOTO.test(this.background);
+    this.root.style.background = photo
+      ? `center / cover no-repeat url("/static/avatar3d/backgrounds/${encodeURIComponent(this.background.slice(6))}"), #2a2e36` : "";
     const scene = this.head.scene;
     if (!scene) return;
     const old = scene.getObjectByName("background");
@@ -204,7 +213,7 @@ export class Avatar3D {
     const scene = this.head.scene;
     if (!scene) return;
     const bg = scene.getObjectByName("background");
-    const base = bg ? ROOM_LIGHTING : PLAIN_LIGHTING;
+    const base = bg || PHOTO.test(this.background) ? ROOM_LIGHTING : PLAIN_LIGHTING;
     const a = Math.max(this.avatarLight, 0.05);
     this.head.setLighting({ ...base,
       lightAmbientIntensity: base.lightAmbientIntensity * a, lightDirectIntensity: base.lightDirectIntensity * a });

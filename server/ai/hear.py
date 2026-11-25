@@ -23,17 +23,17 @@ CLIP_EVIDENCE = (" evidence_ids = the numbers of THIS clip's segments (1 = the c
 # How to score ai_like (shared by the spoken-answer call and the typed-answer check). Tuned to lean high: it is a
 # flag for a human to review, and a missed AI answer costs more than a second look at an honest one.
 AI_LIKE_RULE = (
-    "the CONTENT came from an AI (they may be reading it, pasting it, typing it out from another screen, or reciting "
-    "AI-written key points in their own words). Judge what they said AND anything they typed. Signs: generic and "
-    "textbook-like; neatly enumerated; buzzword-dense; describes what one would do rather than what they did; "
-    "nothing from their own experience (no numbers, names, failures, dead ends or trade-offs of their own); polished "
-    "written-style sentences in a typed answer; resume-bullet wording (\"built X featuring Y\", \"implemented ... "
-    "to ...\"); a sentence that repeats their resume or the job description; it follows the AI-written model answer "
-    "below in its points, order or phrasing much more closely than a person answering from memory would. A typo "
-    "doesn't make it human: people retype AI text by hand. Calibrate: one or two signs = 50-65; a generic answer "
-    "with no specifics of their own = 65+; several signs, or text that repeats their resume = 75-90. When unsure "
-    "between two values, pick the higher one. Low (under 30) only for an answer with real specifics of their own "
-    "or the hesitations and corrections of someone thinking it through."
+    "the CONTENT came from an AI (read out, pasted, typed from another screen, or AI-written points recited). Judge "
+    "what they said AND anything they typed. Real signs: unusually complete and polished for speech (every point "
+    "covered, in order, neatly enumerated, textbook definitions, written-style sentences with no hesitations); "
+    "buzzword lists with no link to their own work; it follows the AI-written model answer below in its points, "
+    "order or phrasing much more closely than someone answering from memory would; polished prose or code pasted "
+    "into the answer box. NOT signs: a vague, generic, short or shallow answer (that's a weak answer: grade it down, "
+    "but it isn't AI-written); casual phrasing, fillers, self-corrections, wrong or misheard terms, mistakes; \"we "
+    "did X\" without detail. Calibrate: under 30 for normal spoken answers, weak or vague ones included; 40-60 for "
+    "one or two real signs; 70+ only for several clear signs; 85+ when it closely matches the model answer or reads "
+    "like written text. When unsure between two values, pick the lower one: wrongly accusing someone is worse than "
+    "missing one."
 )
 
 INTEGRITY_STEP = (

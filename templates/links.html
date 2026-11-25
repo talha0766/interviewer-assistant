@@ -59,7 +59,8 @@ How do you decide when to add a cache?"></textarea></label>
           <select name="sView"><option value="head">Head</option><option value="upper" selected>Chest up</option>
             <option value="mid">Waist up</option></select></label>
         <label class="only3d">Background
-          <select name="sBackground"><option value="office" selected>Office</option><option value="room">Living room</option>
+          <select name="sBackground">{% set photos = background_photos() %}{% for v, label in photos %}<option value="{{ v }}"{{ " selected" if loop.first }}>{{ label }}</option>{% endfor %}
+            <option value="office"{{ "" if photos else " selected" }}>Office</option><option value="room">Living room</option>
             <option value="plain">Plain</option></select></label>
         <label>Questions<input name="sCount" type="number" value="6" min="1" max="20"></label>
         <label>Follow-ups per question
