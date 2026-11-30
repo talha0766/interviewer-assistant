@@ -94,3 +94,11 @@ def grade_later(sid, qid, delay):
         except Exception:
             traceback.print_exc()
     threading.Thread(target=run, daemon=True).start()
+
+
+def verdict_fits(ev):
+    """The verdict word follows the score (two answers both 2/5, one "weak" and one "adequate", read as a mistake):
+    4-5 strong, 3 adequate, 0-2 weak. "incorrect" and "not_answered" stay. -> ev (changed in place)."""
+    if isinstance(ev, dict) and isinstance(ev.get("score"), (int, float)) and ev.get("verdict") in ("strong", "adequate", "weak"):
+        ev["verdict"] = "strong" if ev["score"] >= 4 else "adequate" if ev["score"] >= 3 else "weak"
+    return ev

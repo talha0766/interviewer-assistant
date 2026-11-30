@@ -24,20 +24,25 @@ def plan_coding_questions(session, skills, n_each=3):
     return call(prompt, CODING_PLAN)
 
 
-def generate_coding_problem(session, avoid_titles=(), difficulty="medium", focus=""):
+def generate_coding_problem(session, avoid_titles=(), difficulty="medium", focus="", questions=()):
     """One self-contained coding problem for a mock interview, to be answered in a plain text box. Gemini first,
-    Groq if Gemini is busy (it's written while the interview's first questions run: see client.gemini_first)."""
-    return gemini_first(lambda: _problem(session, avoid_titles, difficulty, focus), "coding")
+    Groq if Gemini is busy (it's written while the interview's first questions run: see client.gemini_first).
+    questions = this interview's spoken questions: the problem mustn't be the same task as one of them."""
+    return gemini_first(lambda: _problem(session, avoid_titles, difficulty, focus, questions), "coding")
 
 
-def _problem(session, avoid_titles, difficulty, focus):
+def _problem(session, avoid_titles, difficulty, focus, questions=()):
     prompt = (
         f"{context(session)}\n"
         f"Write ONE {difficulty} coding interview problem for this candidate and role{f' focusing on: {focus}' if focus else ''}. "
         "Solvable in 20-30 minutes in a plain text box: no external libraries, no setup, standard input/output in a "
         "function signature. Use the main programming language from the JD (or the resume if the JD has none) and say "
         "it in language. Make it original (not a verbatim LeetCode problem) and relevant to the kind of work in the JD. "
-        f"Don't repeat these: {json.dumps(list(avoid_titles))}. statement = the full task including the function "
+        f"Don't repeat these: {json.dumps(list(avoid_titles))}. "
+        + (f"The interview's spoken questions (the problem must be a DIFFERENT task from all of these, not the same "
+           f"algorithm or data reworded; candidates notice): {json.dumps([q[:200] for q in questions][:12])}. "
+           if questions else "")
+        + "statement = the full task including the function "
         "signature to implement; 2-3 examples; constraints. spoken_intro = 1-2 short sentences the interviewer says "
         "aloud: what to build and that the full problem is on screen, ask them to write a solution and talk through "
         "their approach; no code, symbols or numbers lists. reference_solution = a clean correct solution with brief "

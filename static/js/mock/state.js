@@ -19,7 +19,9 @@ export const FOLLOW_LEADS = ["", "Follow-up on that: ", "Let me dig into that a 
 // finish    = ends the current answer (listen) choose = picks Next / Try again (feedback)
 // hush      = bumped to cut speech off         ttsCache/ttsFails/warned3d = voice bookkeeping
 export const S = { data: null, mic: null, micAn: null, micCtx: null, t0: 0, running: false, stop: false, single: false,
-                   answered: 0, n: 0, finish: null, choose: null, ttsCache: new Map(), ttsFails: 0, warned3d: false, hush: 0 };
+                   answered: 0, n: 0, finish: null, choose: null, ttsCache: new Map(), ttsFails: 0, warned3d: false, hush: 0,
+                   preRoll: null,   // the recording started when they cut in (listen.js bargeIn)
+                   qNo: 0 };        // questions asked so far, follow-ups and checks included (as the report numbers them)
 
 export const clock = () => (Date.now() - S.t0) / 1000;
 // continue the transcript clock after what's already there

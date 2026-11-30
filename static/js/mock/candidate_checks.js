@@ -15,7 +15,7 @@ const set = JSON.parse(document.getElementById("candSettings")?.textContent || "
 const REQUIRE_CAMERA = !!set.sRequireCamera, REQUIRE_FULL = !!set.sRequireFullscreen;
 const AWAY_MIN = 1;                 // s away from the page before it counts
 const now = () => Date.now() / 1000;
-const during = () => (S.running && S.n ? `during Q${S.n}` : S.running ? "during the introduction" : "before starting");
+const during = () => (S.running && S.qNo ? `during Q${S.qNo}` : S.running ? "during the introduction" : "before starting");
 
 let stream = null, watcher = null, cam = null, cameraOk = false;
 const browserEvents = [];           // queued for the browser reporter
@@ -53,7 +53,9 @@ async function startCamera() {
     browserEvents.push({ kind: "camera_stopped", at: now(), dur: 0, detail: "the camera was turned off " + during() });
     $("#selfView").classList.add("hidden");
   };
-  cam = reporter(SID, "camera", () => watcher);
+  // (the reply asks for the camera debugger's frames when the server has INTEGRITY_FRAMES=1: testing only)
+  cam = reporter(SID, "camera", () => watcher, () => ({}), (j) => { if (j?.frames && watcher?.record && !recording) {
+    recording = true; watcher.record(j.frames, sendFrame); } });
   // the camera works but the face tracker may not load (blocked download, old browser, no WebGL): try twice, then
   // tell the interviewer, so a quiet camera report isn't mistaken for "nothing happened"
   for (let attempt = 1; attempt <= 2 && !watcher; attempt++) {
@@ -69,8 +71,16 @@ async function startCamera() {
   }
 }
 
-function sendSnapshot(blob, { kind, score }) {
+let recording = false;
+function sendFrame(blob, meta) {     // the camera debugger: one plain frame and what the checks made of it
   const fd = new FormData();
+  fd.append("image", blob, "frame.jpg"); fd.append("meta", JSON.stringify(meta));
+  fetch(`/api/integrity/${SID}/frame`, { method: "POST", body: fd }).catch(() => {});
+}
+
+function sendSnapshot(blob, { kind, score, clean }) {
+  const fd = new FormData();
+  if (clean) fd.append("clean", clean, "clean.jpg");   // (the same moment without circles: what Gemini looks at)
   fd.append("image", blob, kind + ".jpg"); fd.append("kind", kind); fd.append("score", String(score)); fd.append("src", "camera");
   fetch(`/api/integrity/${SID}/snapshot`, { method: "POST", body: fd }).catch(() => {});
 }

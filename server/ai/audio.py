@@ -1,4 +1,5 @@
 """Audio: convert/split with ffmpeg, then transcribe with speaker labels."""
+import difflib
 import os
 import re
 import subprocess
@@ -106,17 +107,85 @@ def tech_terms(session, limit=30):
     return out[:limit]
 
 
+# words every coding answer uses but no resume lists ("if statement" came out as "iff station", "try/except" as "try a step")
+CODE_WORDS = "if statement, else, try/except, regex, rstrip, strip, list comprehension, for loop, return, None"
+
+
 def whisper(session, audio: bytes, mime: str, speaker: str, recent_transcript="", keep_fillers=False):
     """One speaker's audio -> segments like Gemini's ({speaker, start_sec, text}), through Groq's Whisper. Its prompt
     carries the names and technical terms (spelling) and the last thing said (context)."""
     ext = EXT.get((mime or "").split(";")[0])
-    if not ext:                                      # FLAC and anything else: Groq's list doesn't include it
+    if not ext or ext == "webm":                     # FLAC and anything else: Groq's list doesn't include it. And the
+        # browser's webm: a recording that began before she stopped (cutting in) or was read mid-way (a short remark)
+        # has no proper length in its header, and Groq refused it ("Audio file is too short") though it held 2 s
         audio, ext = to_wav(audio, "." + ((mime or "x/flac").split("/")[-1].split(";")[0] or "flac")), "wav"
     names = ", ".join(filter(None, [session.get("candidate_name"), session.get("role_title"), session.get("company")]))
-    hint = ". ".join(filter(None, [names, ", ".join(tech_terms(session)),
-                                   " ".join((recent_transcript or "").split()[-25:])]))
+    # the last thing said (usually the question) FIRST: Groq keeps 600 characters of the prompt, and at the end it was
+    # cut off ("asynchronous polling" in the question, "isometric polling" in the answer)
+    last = re.sub(r"\[[\d:#\s]+\]|\b(Interviewer|Candidate):", " ", recent_transcript or "")
+    hint = ". ".join(filter(None, [" ".join(last.split()[-30:]), names, ", ".join(tech_terms(session)), CODE_WORDS]))
     segs = groq.transcribe(audio, "clip." + ext, hint, keep_fillers)
-    return [{"speaker": speaker, "start_sec": s["start"], "end_sec": s["end"], "text": s["text"]} for s in segs]
+    segs = [s for s in segs if not _echo(s["text"], _theirs(recent_transcript))]
+    for s in segs:
+        s["text"] = collapse_repeats(s["text"])
+    # (no letters or digits: "." for a stretch of silence or typing, twice in the transcript)
+    return [{"speaker": speaker, "start_sec": s["start"], "end_sec": s["end"], "text": s["text"]} for s in segs
+            if re.search(r"[A-Za-z0-9]", s["text"] or "")]
+
+
+def _theirs(recent):
+    """What the interviewer said (the echo check compares with that only: the candidate saying "I guess, that's it"
+    twice was dropped the second time as an echo of their own words)."""
+    lines = [m.group(1) for l in (recent or "").splitlines()
+             if (m := re.match(r"^\s*(?:\[[^\]]*\]\s*)?interviewer:\s*(.*)$", l, re.I))]
+    return " ".join(lines)
+
+
+REPEATS = 3                # a phrase this many times in a row: Whisper looping over unclear audio
+
+
+def collapse_repeats(text):
+    """ "It's not easy. It's not easy. It's not easy. It's not easy." and "the... the... the... the..." (Whisper
+    looping over unclear or quiet audio) -> said once. A phrase of 1-8 words repeated 3+ times in a row is kept once;
+    twice stays (people do repeat themselves)."""
+    words = (text or "").split()
+    norm = [re.sub(r"[^a-z0-9']+", "", w.lower()) for w in words]
+    out, i, changed = [], 0, False
+    while i < len(words):
+        for n in range(1, 9):                       # (the shortest repeating phrase: "the" not "the the")
+            if not all(norm[i:i + n]) or i + n * REPEATS > len(words):
+                continue
+            k = 1
+            while norm[i + k * n:i + (k + 1) * n] == norm[i:i + n]:
+                k += 1
+            if k >= REPEATS:
+                out += words[i:i + n]; i += k * n; changed = True
+                break
+        else:
+            out.append(words[i]); i += 1
+    if changed:
+        print(f"[whisper] said once what came back {REPEATS}+ times in a row: {text[:80]!r}", flush=True)
+    return " ".join(out)
+
+
+ECHO_MIN_WORDS = 4         # ("The full description and", 4 words of the question, came back as an answer)
+
+
+def _echo(text, recent):
+    """Whisper writes out its own prompt over silence: the end of the recent transcript (the interviewer's question)
+    came back as the candidate's last line ("Could you please walk me through the architecture and the challenges you
+    faced?"). A piece that matches a stretch of what was just said, word for word or nearly, is dropped."""
+    words = re.sub(r"[^a-z0-9' ]+", " ", (text or "").lower().replace("{", "").replace("}", "")).split()
+    tail = re.sub(r"[^a-z0-9' ]+", " ", " ".join((recent or "").split()[-60:]).lower()).split()
+    if len(words) < ECHO_MIN_WORDS or len(tail) < ECHO_MIN_WORDS:
+        return False
+    n = len(words)
+    best = max(difflib.SequenceMatcher(None, words, tail[i:i + n]).ratio() for i in range(0, max(1, len(tail) - n + 1)))
+    if best >= 0.85:
+        print(f"[whisper] dropped a piece that repeats what was just said (its prompt, written out over silence): "
+              f"{text[:80]!r}", flush=True)
+        return True
+    return False
 
 
 def transcribe_prompt(session, source: str, recent_transcript="", keep_fillers=False) -> str:

@@ -4,7 +4,7 @@ delivery numbers. No Gemini call of its own (coverage is refreshed if it is behi
 import traceback
 
 from .. import ai, db
-from . import claims, coverage, delivery, integrity
+from . import claims, code_check, coverage, delivery, integrity
 
 MAX_INTEGRITY_CHARS = 3500
 
@@ -33,7 +33,8 @@ def _answers(sid, since):
         out.append(f"- \"{text}\": {ev.get('score', '?')}/5 {ev.get('verdict') or ev.get('status', '')}"
                    + (" (typed)" if att.get("typed") and not att.get("answer") else "")
                    + (f" · {ev['summary'][:200]}" if ev.get("summary") else "")
-                   + (f" · missed: {'; '.join(ev['missed_points'][:3])[:160]}" if ev.get("missed_points") else "") + flag)
+                   + (f" · missed: {'; '.join(ev['missed_points'][:3])[:160]}" if ev.get("missed_points") else "")
+                   + (f" · {code_check.note(ev['code_problems'])}" if ev.get("code_problems") else "") + flag)
     return out
 
 

@@ -64,12 +64,25 @@ def _seg_max(sid):
     return max((x["id"] for x in segs), default=0)
 
 
-def current(sid):
-    """Coverage that includes everything said so far: reuses the saved one if no transcript was added since."""
+def current(sid, at_most=None):
+    """Coverage that includes everything said so far: reuses the saved one if no transcript was added since.
+    at_most = seconds to wait for it (the next question, live): after that, the last saved one, a step behind
+    (pick_next doesn't chase what was just asked anyway), while the refresh finishes in the background."""
     cov = db.get_artifact(sid, "coverage")
     if cov and cov.get("seg_max") == _seg_max(sid):
         return cov
     lock = _locks.setdefault(sid, threading.Lock())
+    if at_most is not None and cov and cov.get("items"):
+        if lock.acquire(timeout=at_most):
+            lock.release()
+        newer = db.get_artifact(sid, "coverage")
+        if newer and newer.get("seg_max") == _seg_max(sid):
+            return newer
+        if lock.locked():
+            print(f"[coverage {sid}] still being updated: the next question goes by the last one", flush=True)
+            return newer or cov
+        refresh_soon(sid)
+        return newer or cov
     with lock:              # a refresh already running (e.g. started right after the answer): wait for it
         pass
     cov = db.get_artifact(sid, "coverage")

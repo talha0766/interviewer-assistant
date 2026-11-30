@@ -3,7 +3,7 @@ import threading
 import traceback
 
 from .. import ai, db
-from . import coverage
+from . import code_check, coverage
 
 _locks: dict[int, threading.Lock] = {}
 _runs: dict[int, int] = {}
@@ -24,7 +24,7 @@ def update(sid, force=False):
         if not new:
             return
         text = "\n".join(f"{x['speaker']}: {x['text']}" for x in new)
-        notes = ai.update_notes(s, db.get_artifact(sid, "notes"), text)
+        notes = ai.update_notes(s, db.get_artifact(sid, "notes"), text, grades=_grades(sid))
         db.set_artifact(sid, "notes", notes)
         db.set_artifact(sid, "notes_cursor", {"last_id": max(x["id"] for x in new)})
         # refresh skills and coverage every 3rd notes update (the first one too), so they stay current cheaply
@@ -39,6 +39,17 @@ def update(sid, force=False):
         traceback.print_exc()
     finally:
         lock.release()
+
+
+def _grades(sid):
+    """The answers' grades, so a topic's quality in the notes agrees with them ("strong" for 2/5 code read wrong)."""
+    out = []
+    for q in db.get_questions(sid):
+        ev = q.get("evaluation") or {}
+        if q.get("asked") and isinstance(ev.get("score"), (int, float)):
+            out.append(f"- \"{' '.join((q.get('question') or '').split())[:120]}\": {ev['score']}/5 {ev.get('verdict') or ''}"
+                       + (f" · {code_check.note(ev['code_problems'])}" if ev.get("code_problems") else ""))
+    return "\n".join(out)
 
 
 def update_soon(sid):

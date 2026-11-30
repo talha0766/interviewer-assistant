@@ -1,11 +1,12 @@
 """After (or during) the interview: notes, skills, scorecard, coding round, screen code review, report."""
 import threading
+import re
 import time
 
 from flask import Blueprint, Response, jsonify, request
 
 from .. import ai, coding_sources, db
-from ..services import claims, coverage, deferred, evidence, export, grading, history, notes, report, roles, rounds, summary
+from ..services import claims, coverage, deferred, later, evidence, export, grading, history, notes, report, roles, rounds, summary
 from .common import err, need_session
 
 bp = Blueprint("analysis", __name__, url_prefix="/api")
@@ -34,6 +35,24 @@ _eval_locks: dict[int, threading.Lock] = {}
 _eval_locks_guard = threading.Lock()
 
 
+def _basis(sid):
+    """What a scorecard was made from: the transcript's length and the graded answers. The same -> nothing new to
+    score (Finish & build report keeps the scorecard instead of making a different one from the same interview)."""
+    graded = [[q["id"], (q.get("evaluation") or {}).get("score")] for q in db.get_questions(sid) if q.get("evaluation")]
+    segs = db.get_segments(sid)
+    return {"segments": len(segs), "last": segs[-1]["id"] if segs else 0, "graded": sorted(graded)}
+
+
+LINE_REF = re.compile(r"\s*\((?:see |at |in )?(?:lines?|segments?|#)\s*#?\d+(?:\s*(?:,|and|-|–)\s*#?\d+)*\)"
+                      r"|\s*\b(?:in|at|on|from)\s+(?:lines?|segments?)\s*#?\d+(?:\s*(?:,|and|-|–)\s*#?\d+)*"
+                      r"|\s*\[#\d+(?:\s+\d+:\d+)?\]", re.I)
+
+
+def no_line_refs(text):
+    """Drop transcript line numbers from text people read ("in line 640", "(line 644)", "[#12 03:15]")."""
+    return re.sub(r"\s+([,.;:])", r"\1", LINE_REF.sub("", text or "")).strip()
+
+
 @bp.post("/sessions/<int:sid>/evaluate")
 def evaluate(sid):
     """The scorecard. If answers kept while Gemini was busy are still being graded (services/deferred.py), it waits
@@ -48,6 +67,15 @@ def evaluate(sid):
         if not deferred.wait(sid, WAIT_FOR_KEPT):
             db.set_artifact(sid, "scorecard_waiting", {"round": bool(b.get("round")), "at": time.time()})
             return jsonify({"waiting": deferred.pending(sid), "retry_in": 15}), 202
+    if later.pending(sid):                     # answers graded after the reply (services/later.py): their grades first
+        print(f"[mock {sid}] waiting for {later.pending(sid)} answer grade(s) before the scorecard", flush=True)
+        if later.wait(sid, 90):
+            print(f"[mock {sid}] {later.pending(sid)} grade(s) still not written: the scorecard goes without them", flush=True)
+    basis = _basis(sid)
+    old = db.get_artifact(sid, "scorecard")
+    if b.get("if_stale") and old and old.get("basis") == basis:   # nothing new since it was made: the same scorecard
+        print(f"[scorecard {sid}] nothing new since the last one: kept it ({old.get('overall_score')}/100)", flush=True)
+        return jsonify(old)
     with _eval_locks_guard:
         lock = _eval_locks.setdefault(sid, threading.Lock())
     if not lock.acquire(blocking=False):      # being made right now (e.g. by deferred.py): wait for it, return it
@@ -77,10 +105,14 @@ def evaluate(sid):
             order = {r["name"].lower(): i for i, r in enumerate(rub)}
             card["competencies"] = sorted(card.get("competencies") or [], key=lambda c: order.get(c.get("name", "").lower(), 99))
             card["rubric"] = [r["name"] for r in rub]
+        for k in ("feedback_for_candidate", "feedback_for_hiring_team", "recommendation_rationale", "summary"):
+            if isinstance(card.get(k), str):              # (the transcript's line numbers mean nothing to a reader:
+                card[k] = no_line_refs(card[k])           #  "when asked about TF-IDF in line 640")
         sk = card.pop("skills_report", None)
         if sk:
             db.set_artifact(sid, "skills", sk)
         card["at"] = time.time()
+        card["basis"] = basis
         card["weighed"] = [n for h, n in (("PER-ANSWER", "answer grades"), ("JOB REQUIREMENT", "coverage"),
                                           ("INTEGRITY", "integrity checks"), ("DELIVERY", "delivery"),
                                           ("CLAIMS", "claims")) if h in ev]

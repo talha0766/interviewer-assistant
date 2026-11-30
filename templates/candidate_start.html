@@ -20,7 +20,7 @@
     <li>When you've finished an answer, pause for a few seconds or press <b>Done answering</b>.</li>
   </ul>
 
-  <form method="post" enctype="multipart/form-data">
+  <form method="post" enctype="multipart/form-data" onsubmit="const b = this.querySelector('button[type=submit]'); if (b.disabled) return false; b.disabled = true; b.textContent = 'Starting…';">
     <label>Your name<input name="name" value="{{ form.get('name', '') }}" required maxlength="120" autocomplete="name"></label>
     <label>Email <span class="muted">(optional)</span><input name="email" type="email" value="{{ form.get('email', '') }}" maxlength="200" autocomplete="email"></label>
     <label>Resume<input name="resume" type="file" accept="{{ accept }}" required></label>
@@ -30,8 +30,8 @@
         <li>Your voice is recorded and transcribed, and your answers are assessed by AI.</li>
         <li>Your camera {% if link.settings.sRequireCamera %}is needed and {% endif %}is used to check that you are
           present and on your own (for example, where you are looking, or whether a phone or another person is in
-          view). The video stays on your computer; a still picture may be sent if a phone or another person seems to
-          be in view.</li>
+          view). The video stays on your computer; a still picture is sent now and then to check for a phone, and when a
+          phone or another person seems to be in view.</li>
         <li>What you do on the interview page is noted: leaving it for another tab or app, copying and pasting
           {%- if link.settings.sRequireFullscreen %}, and leaving full screen{% endif %}.</li>
         <li>The interviewer's company sees the transcript, the assessment and checks on how the interview went

@@ -29,7 +29,8 @@ from .integrity_files import MP_FILES, mp_file, warm  # noqa: F401
 from .integrity_link import allows, make_link, sid_for_token  # noqa: F401
 from .integrity_pictures import SNAP_DIR, save_snapshot, snapshot_path  # noqa: F401
 from .integrity_timeline import (LABEL, answers_report, answers_report_rows, counts, forget_spots,  # noqa: F401
-                                 markdown, merged, print_flag as _print_flag, same_spots, shown_rec, spot_text, summary,
+                                 looks_during, looks_note, markdown, merged, print_flag as _print_flag, same_spots,
+                                 shown_rec, spot_text, summary,
                                  _note_new_spots)
 
 _say = say

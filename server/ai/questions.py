@@ -13,7 +13,9 @@ def _so_far(existing, open_requirements):
         return ""
     lines = [f"- [{'asked, ' + (str(q['grade']) + '/5' if q.get('grade') is not None else 'not graded') if q['asked'] else 'not asked yet'}] "
              f"{q['question'][:220]}" for q in existing]
-    return ("\nALREADY IN THIS INTERVIEW (earlier rounds): don't repeat or reword any of these. Where an answer was "
+    return ("\nALREADY IN THIS INTERVIEW: don't repeat or reword any of these, and don't ask about the same project, "
+            "task or topic again (each resume project gets one question; a \"[coding problem]\" here is the coding round's "
+            "task: no spoken question on the same task). Where an answer was "
             "graded 2/5 or lower, a new question may test the same skill from a different angle. Prefer what hasn't "
             "been covered yet.\n" + "\n".join(lines[:60])
             + (f"\nJOB REQUIREMENTS NOT TESTED YET: {'; '.join(open_requirements)}" if open_requirements else "") + "\n")
@@ -145,9 +147,16 @@ TURN_RULES = """Decide what kind of reply this is:
   go deeper?"), OR they give only a vague outline with no real specifics ("I did this, then I did that").
 - unfinished: they stopped in the middle of a sentence or a thought, so they're very likely still going (it ends on
   "and", "so", "because", "and return a full", "the first step is"; or they're plainly part-way through a list or an
-  explanation). Prefer this over check or answer whenever the last sentence is cut off.
-- meta: technical or practical, not about the question ("can you hear me?", "my audio dropped", "sorry, someone was at the door").
-- dont_know: they say they don't know or can't answer, with nothing else.
+  explanation). Prefer this over check or answer whenever the last sentence is cut off. A reply that ends a sentence
+  and makes its point is an answer, even a short or hypothetical one ("I didn't have latency issues, but if I did I'd
+  use dense embeddings").
+- If they say they already answered it, and ALREADY SAID shows an answer: kind = answer (grade what they said).
+- meta: about the interview itself or practicalities, not the question ("can you hear me?", "my audio dropped", "how
+  many questions are left?", "didn't you ask this already?", "can I use Java?", "sorry, someone was at the door").
+- dont_know: they say they don't know or can't answer, with nothing else. ("I don't understand the question" is
+  clarify, with a simpler way of asking it, unless you already clarified this question.)
+- A short reply that corrects the question's premise ("neither project used OOP", "we didn't use a vector store")
+  isn't a full answer: kind = unfinished, and reply asks what they did instead ("Then how did you structure it?").
 - skip: they ask to skip it or come back to it later.
 - unclear: too little or too garbled to tell (only fillers, a cut-off word, background speech).
 
@@ -155,13 +164,20 @@ reply = what you, the interviewer, say back out loud (empty for answer). 1-2 sho
 professional, no markdown, no lists, no code. Then the candidate answers, so end in a way that hands the turn back.
 - clarify: answer their question briefly and helpfully, as a real interviewer would: say what you're looking for, or
   rephrase the question more concretely, or give a reasonable assumption for a coding detail ("Yes, assume it can be
-  empty"). Never give away the answer, the model answer or the key points.
+  empty"). Never give away the answer, the model answer or the key points. You're the interviewer: YOU decide what you
+  want to hear. Never hand the choice back ("which part would you like me to focus on?"), and never repeat a reply
+  you already gave on this question (see ALREADY SAID): be more concrete instead (name one part to start with).
+  First answer exactly what they asked: "what was this for?" or "which project?" gets the project, product or
+  company named in the question or the resume ("The legal-document assistant at Bluescarf AI."), then what you want.
 - repeat: say the question again, in the same or slightly simpler words.
 - think: "Sure, take your time." or similar.
 - check: briefly acknowledge and ask for more ("Thanks. Could you go a bit deeper into ...?"), naming one specific
   thing they left out; don't grade it.
-- unfinished: a very short prompt to carry on, nothing else ("Mm-hm, go on." / "Please, continue.").
-- meta: reassure ("Yes, I can hear you fine.") and, if they may have missed the question, repeat it.
+- unfinished: a very short prompt to carry on, nothing else ("Please go on." / "Please continue."; never "Mm-hm").
+- meta: answer what they actually said, honestly (use the INTERVIEW PLAN line, if there is one, for how many
+  questions there are and which one this is: "is this the coding problem?" -> say whether it is, and that the coding
+  problem comes after, if it does); only say you can hear them if they asked about sound or connection.
+  Then hand the turn back to the question (repeat it if they may have missed it).
 - dont_know: be kind, and offer an easier way in ("No problem. How would you go about finding out?" or a smaller
   version of the question). Don't reveal the answer.
 - skip: agree and say you'll move on ("Sure, let's move on.").

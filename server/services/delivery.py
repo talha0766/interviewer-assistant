@@ -88,7 +88,8 @@ def analyze(audio, ext, verbatim_text, latency=None):
     return d
 
 
-def tips(d):
+def tips(d, answers=1):
+    """answers > 1: d sums several answers (long pauses are the total; a tip when about one an answer or more)."""
     out = []
     wpm = d.get("wpm")
     if wpm and wpm > PACE[1]:
@@ -100,9 +101,10 @@ def tips(d):
         out.append(f"Lots of filler words ({d['filler_count']}, mostly {top}). A short silent pause sounds more confident.")
     elif d.get("fillers_per_min", 0) > 2:
         out.append(f"Some filler words ({d['filler_count']}). Try replacing them with a brief pause.")
-    if d.get("long_pauses", 0) >= 2:
-        out.append(f"{d['long_pauses']} long pauses (over {LONG_PAUSE:g} s). If you need to think, say so: "
-                   "\"let me think about that for a second\".")
+    lp = d.get("long_pauses", 0)
+    if (lp >= 2 if answers <= 1 else lp >= answers):
+        out.append(f"{lp} long pauses (over {LONG_PAUSE:g} s)" + (f" across {answers} answers" if answers > 1 else "")
+                   + ". If you need to think, say so: \"let me think about that for a second\".")
     lat = d.get("latency")
     if lat and lat > 8:
         out.append(f"You took {lat:g} s to start. It's fine to buy time out loud, or to restate the question first.")
@@ -118,7 +120,9 @@ def rating(d):
 
 def session_summary(questions):
     """Across the latest spoken attempt of every question: average pace, fillers, pauses, start time, tips."""
-    ds = [a["delivery"] for q in questions for a in (q.get("attempts") or [])[-1:] if a.get("delivery")]
+    # (not the coding problem: typing in silence between remarks isn't a slow pace or long pauses)
+    ds = [a["delivery"] for q in questions if not q.get("coding")
+          for a in (q.get("attempts") or [])[-1:] if a.get("delivery")]
     if not ds:
         return None
     secs = sum(d["speaking_sec"] for d in ds) or 1
@@ -135,6 +139,6 @@ def session_summary(questions):
         "long_pauses": sum(d["long_pauses"] for d in ds),
         "latency": round(sum(lat) / len(lat), 1) if lat else None,
     }
-    out["tips"] = tips({**out, "long_pauses": out["long_pauses"] if len(ds) == 1 else (2 if out["long_pauses"] / len(ds) >= 1 else 0)})
+    out["tips"] = tips(out, answers=len(ds))
     out["rating"] = rating(out)
     return out

@@ -94,6 +94,9 @@ def _note_left(model, h):
 
 def _learn(model, status, msg, retry_after):
     """What a refusal tells us for later calls; one terminal line when it changes something."""
+    if status == 429 and "too large" in msg.lower() and (m := re.search(r"Limit:? (\d+)", msg)):
+        status = 413                       # too big for this model at all (not "too many right now"): like a 413
+        msg = f"(TPM): Limit {m.group(1)}"
     if status == 429:
         wait = float(retry_after) if (retry_after or "").replace(".", "", 1).isdigit() else 20.0
         if time.time() >= _rest.get(model, 0):

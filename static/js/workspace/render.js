@@ -115,13 +115,22 @@ export function renderQuestions() {
   if (cur) $("#current").innerHTML = `<b>Current question:</b> ${esc(cur.question)}`;
 }
 
+// A typed answer keeps its lines (code is unreadable run together): "[typed answer]" as a label, the text below in a
+// code box. A chatbot code block's language label stuck to the code when copied ("PYTHONdef ...") goes on its own line.
+const CODE_LABEL = /^(PYTHON|Python|python|JAVASCRIPT|JavaScript|javascript|TYPESCRIPT|TypeScript|JAVA|Java|C\+\+|CPP|cpp|GO|Go|SQL|sql|Copy code)(?=(def|class|import|from|function|const|let|var|public|private|#include|SELECT|func|package|for|while|if)\b)/gm;
+function segText(text) {
+  const m = /^\[typed answer\]\s*\n?([\s\S]*)$/.exec(text || "");
+  if (!m) return esc(text);
+  return `<span class="typed-label">typed answer</span><pre class="typed-code">${esc(m[1].replace(CODE_LABEL, "$1\n"))}</pre>`;
+}
+
 export function renderTranscript() {
   const el = $("#transcript");
   const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
   el.innerHTML = state.data.segments.map((s) =>
     `<div class="seg ${s.speaker}" id="seg-${s.id}"><span class="t">${mmss(s.t_start)}</span>
      <button class="spk" data-id="${s.id}" title="click to change speaker">${esc(s.speaker)}</button>
-     <span class="txt">${esc(s.text)}</span></div>`).join("") || '<p class="empty">Transcript will appear here.</p>';
+     <span class="txt">${segText(s.text)}</span></div>`).join("") || '<p class="empty">Transcript will appear here.</p>';
   if (atBottom) el.scrollTop = el.scrollHeight;
 }
 

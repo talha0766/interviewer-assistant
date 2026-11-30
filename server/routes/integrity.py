@@ -1,10 +1,12 @@
 """Integrity checks (services/integrity.py): the candidate's camera page, flags from both watchers, live view."""
+import json
 import os
 import time
 
 from flask import Blueprint, jsonify, make_response, render_template, request, send_file
 
-from ..services import access, bot, integrity
+from .. import config
+from ..services import access, bot, integrity, integrity_frames
 from .common import body, need_session
 
 bp = Blueprint("integrity", __name__)
@@ -101,8 +103,31 @@ def report(sid):
         integrity.report(sid, src, b.get("events") or [], b.get("active") or [], b.get("info") or {})
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
-    # the reply says nothing about what was flagged; "more" asks a candidate page for its live state (tuning only)
-    return jsonify({"ok": True, **({"more": True} if DEBUG and src != "meeting" else {})})
+    # the reply says nothing about what was flagged; "more" asks a candidate page for its live state (tuning only);
+    # "frames" asks the camera page for the camera debugger's frames (INTEGRITY_FRAMES=1, testing only)
+    return jsonify({"ok": True, **({"more": True} if DEBUG and src != "meeting" else {}),
+                    **({"frames": config.INTEGRITY_FRAMES_EVERY} if config.INTEGRITY_FRAMES and src == "camera" else {})})
+
+
+@bp.post("/api/integrity/<int:sid>/frame")
+def frame(sid):
+    """The camera debugger (INTEGRITY_FRAMES=1): one plain frame (multipart image) and what the checks made of it
+    (meta, JSON). From the candidate's camera page only."""
+    need_session(sid)
+    if _source(sid, "camera") != "camera":
+        return jsonify({"error": "not allowed"}), 403
+    if not config.INTEGRITY_FRAMES or integrity.ended(sid):
+        return jsonify({"ok": True, "off": True})
+    f = request.files.get("image")
+    try:
+        meta = json.loads(request.form.get("meta") or "{}")
+    except ValueError:
+        meta = {}
+    try:
+        integrity_frames.save_frame(sid, f.read() if f else b"", meta)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"ok": True})
 
 
 @bp.post("/api/integrity/<int:sid>/end")
@@ -123,10 +148,10 @@ def snapshot(sid):
     src = _source(sid, request.form.get("src", "camera"))
     if not src:
         return jsonify({"error": "not allowed"}), 403
-    f = request.files.get("image")
+    f, cf = request.files.get("image"), request.files.get("clean")
     try:
         name = integrity.save_snapshot(sid, request.form.get("kind", ""), f.read() if f else b"",
-                                       float(request.form.get("score") or 0), src)
+                                       float(request.form.get("score") or 0), src, clean=cf.read() if cf else None)
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, **({"name": name} if src == "meeting" or DEBUG else {})})

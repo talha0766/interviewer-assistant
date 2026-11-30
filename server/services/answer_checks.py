@@ -5,6 +5,7 @@ routes/mock_answer.py. Never fatal: a failure here never loses the grade."""
 import json
 import time
 import traceback
+import random
 
 from .. import ai, config, db
 from . import ailike, integrity
@@ -93,6 +94,8 @@ def typed_ai_check(sid, s, q, typed, bnote, up, entry):
             integrity.report(sid, "answer", [{"kind": "ai_like", "at": time.time(), "dur": 0,
                                               "detail": "; ".join(filter(None, [f"{score}%", qn, note]))[:120]}])
         integrity.note_answer(sid, {**entry, "ai_like": score, "note": note[:200]})
+    except ai.GeminiBusy as e:                           # busy: one line, not a traceback
+        integrity.say(sid, f"typed answer not checked for AI-like wording ({str(e)[:60]})")
     except Exception:
         traceback.print_exc()
 
@@ -155,9 +158,61 @@ def listen_later(sid, s, q, audio, said, latency, duration, pct, entry):
                   for k in new if new[k] >= flag_at(k) > old.get(k, 0)]   # (not flagged already)
         if events:
             integrity.report(sid, "audio", events)
-        integrity.note_answer(sid, {**entry, **new, "note": "; ".join(filter(None, [entry.get("note"), r.get("note")]))[:200]})
+        # a spoken answer that plainly isn't read out (hesitant, self-correcting) wasn't read from an AI either: the
+        # text-only AI-like guess (and the camera's "same spot" boost on it) can't make it "possible" on its own.
+        # (Not typed or pasted answers: those didn't need reading out.) 55% +15 was "it was, it was... I think 200
+        # characters", heard as spontaneous speech, reading 0%.
+        cap = {}
+        # (not when anything was typed: code typed alongside the talk is judged too, and it didn't need reading out;
+        # typed code copied off a phone was lowered 70 -> 45 because the talk around it was rambling)
+        if (not entry.get("typed") and not entry.get("has_typed") and not entry.get("flag")
+                and new["reading"] <= HEARD_NOT_READ
+                and (entry.get("ai_like") or 0) > AI_CAP_NOT_READ):
+            cap = {"ai_like": AI_CAP_NOT_READ}
+            integrity.say(sid, f"AI-like lowered {entry['ai_like']}% -> {AI_CAP_NOT_READ}%: heard as not read out"
+                          + (f" · {qn}" if qn else ""))
+        integrity.note_answer(sid, {**entry, **new, **cap, "note": "; ".join(filter(None, [
+            entry.get("note"), r.get("note"), cap and "lowered: heard as not read out"]))[:200]})
+        if new["reading"] >= CHECK_AUDIO > (old.get("reading") or 0):
+            keep_late_check(sid, q, new["reading"])
     except Exception:
         traceback.print_exc()
+
+
+def keep_late_check(sid, q, reading):
+    """Read out by the listen, which comes after the reply: the check question waits for the next main question
+    (flow.js asks /late_check before it). One at a time; nothing if this answer already had one."""
+    q = db.get_question(q["id"]) or q
+    ev = q.get("evaluation") or {}
+    cq = ev.get("check_question") or {}
+    if ev.get("check") or ev.get("status") == "not_answered" or not (cq.get("question") or "").strip():
+        return
+    why = needs_check(sid, q, None, "", {"reading": reading})
+    if not why:
+        return
+    from . import mock
+    check = {"question": mock.clean_followup(cq["question"]), "lead": random.choice(CHECK_LEADS)}
+    db.set_artifact(sid, "late_check", {"qid": q["id"], **check, "quote": cq.get("quote", ""),
+                                        "look_for": cq.get("look_for", ""), "why": why, "at": time.time()})
+    print(f"[integrity {sid}] {why}, heard after the reply: a check question before the next one", flush=True)
+
+
+def take_late_check(sid):
+    """-> {qid, question, lead} to ask now, or None (and it's marked on that answer as its check)."""
+    lc = db.get_artifact(sid, "late_check")
+    if not lc or not lc.get("qid"):
+        return None
+    db.set_artifact(sid, "late_check", {})
+    q = db.get_question(lc["qid"])
+    if not q or (q.get("evaluation") or {}).get("check"):
+        return None
+    ev = {**(q.get("evaluation") or {}), "check": {k: lc.get(k, "") for k in ("question", "lead", "quote", "look_for", "why")}}
+    db.update_question(q["id"], evaluation=ev)
+    return {"qid": q["id"], "question": lc["question"], "lead": lc["lead"]}
+
+
+HEARD_NOT_READ = 20         # listened "reading" at or under this: plainly spontaneous speech
+AI_CAP_NOT_READ = 45        # then a spoken answer's AI-like stays under "possible" (integrity_timeline.AI_POSSIBLE 50)
 
 
 def flag_at(kind):

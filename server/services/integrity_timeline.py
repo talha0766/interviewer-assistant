@@ -113,6 +113,7 @@ def counts(ev):
 
 REPEAT_MIN = 2                      # this many glances / look-aways to one side or one spot = a pattern
 SPOT_DEG = 12                       # glances within this many degrees of each other = the same spot
+OFF_SCREEN_H, OFF_SCREEN_V = 8, 10      # a "spot" nearer the middle than this is the screen they're looking at
 _spots_said: dict[int, dict] = {}   # sid -> {spot key: count already printed}
 
 
@@ -139,23 +140,67 @@ def same_spots(ev):
         for e in ev:
             if e["src"] != src or e["kind"] not in ("glance", "looking_away") or "h" not in e:
                 continue
-            for sp in spots:
-                if ((sp["h"] - e["h"]) ** 2 + (sp["v"] - e["v"]) ** 2) ** 0.5 <= SPOT_DEG:
+            for sp in spots:                    # (same direction too: a left and a right glance averaged out
+                if sp["dir"] == e.get("dir") and \
+                        ((sp["h"] - e["h"]) ** 2 + (sp["v"] - e["v"]) ** 2) ** 0.5 <= SPOT_DEG:   # as "straight ahead")
                     sp["hs"].append(e["h"]); sp["vs"].append(e["v"]); sp["at"].append(e["at"])
                     sp["h"], sp["v"] = sum(sp["hs"]) / len(sp["hs"]), sum(sp["vs"]) / len(sp["vs"])
                     break
             else:
-                spots.append({"src": src, "h": e["h"], "v": e["v"], "hs": [e["h"]], "vs": [e["v"]], "at": [e["at"]]})
+                spots.append({"src": src, "dir": e.get("dir"), "h": e["h"], "v": e["v"], "hs": [e["h"]], "vs": [e["v"]],
+                              "at": [e["at"]]})
         out += [{"src": src, "h": round(sp["h"]), "v": round(sp["v"]), "n": len(sp["at"]), "at": sp["at"]}
-                for sp in spots if len(sp["at"]) >= REPEAT_MIN]
+                for sp in spots if len(sp["at"]) >= REPEAT_MIN
+                and (abs(sp["h"]) >= OFF_SCREEN_H or abs(sp["v"]) >= OFF_SCREEN_V)]   # (about the screen itself: not a spot)
     return sorted(out, key=lambda x: -x["n"])
+
+
+def looks_during(sid, t_from, t_to):
+    """The camera's glances / look-aways between t_from and t_to (epoch s: one answer) -> None, or
+    {"n", "away_s", "side", "spot", "known"}: how many, how long in all, the side most of them went to, that side's
+    average spot, and known = it's a spot they kept going back to over the interview (REPEAT_MIN+ looks before)."""
+    rec = _rec(sid)
+    t0 = rec.get("t0")
+    ev = [e for e in rec.get("events", []) if e["src"] == "camera" and e["kind"] in ("glance", "looking_away")
+          and (not t0 or e["at"] >= t0)]
+    now = [e for e in ev if t_from <= e["at"] + e.get("dur", 0) and e["at"] <= t_to]
+    if not now:
+        return None
+    sides = {}
+    for e in now:
+        sides.setdefault(e["dir"] or "?", []).append(e)
+    side, mine = max(sides.items(), key=lambda kv: (len(kv[1]), sum(e["dur"] for e in kv[1])))
+    hv = [e for e in mine if "h" in e]
+    spot = {"h": round(sum(e["h"] for e in hv) / len(hv)), "v": round(sum(e["v"] for e in hv) / len(hv))} if hv else None
+    known = bool(spot) and any(sp["src"] == "camera" and sp["n"] - sum(1 for t in sp["at"] if t >= t_from) >= REPEAT_MIN
+                               and ((sp["h"] - spot["h"]) ** 2 + (sp["v"] - spot["v"]) ** 2) ** 0.5 <= SPOT_DEG
+                               for sp in same_spots(ev))
+    return {"n": len(mine), "away_s": round(sum(e["dur"] for e in mine), 1), "side": side, "spot": spot, "known": known}
+
+
+def looks_note(lk):
+    """looks_during(...) -> a sentence for the AI check and the report ("" when it isn't a pattern): a look to the
+    side now and then is normal thinking; looking again and again at one spot while answering is how people read
+    from a second screen or a phone."""
+    if not lk or not (lk["n"] >= 3 or (lk["n"] >= 2 and lk["away_s"] >= 4) or (lk["known"] and lk["away_s"] >= 2)):
+        return ""
+    if lk["spot"] and abs(lk["spot"]["h"]) < OFF_SCREEN_H and abs(lk["spot"]["v"]) < OFF_SCREEN_V:
+        return ""                                       # (about the screen itself)
+    where = spot_text(lk["spot"]) if lk["spot"] else f"to their {lk['side']}"
+    return (f"the camera saw them look at the same spot ({where}) {lk['n']} time(s), {lk['away_s']:g} s in all, while "
+            "answering" + (", a spot they kept looking at during the interview" if lk["known"] else ""))
+
+
+def side_words(d):
+    """"left" -> "to the left", "up" -> "up" ("to the up" read badly)"""
+    return f"to the {d}" if d in ("left", "right") else d
 
 
 def spot_text(sp):
     """{"h": 24, "v": 8} -> "about 24° to their left, 8° down" """
     h, v = sp["h"], sp["v"]
-    parts = [f"{abs(h)}° to their {'left' if h > 0 else 'right'}" if abs(h) >= 5 else "straight ahead"]
-    if abs(v) >= 5:
+    parts = [f"{abs(h)}° to their {'left' if h > 0 else 'right'}"] if abs(h) >= 5 else []
+    if abs(v) >= 5 or not parts:
         parts.append(f"{abs(v)}° {'down' if v > 0 else 'up'}")
     return "about " + ", ".join(parts)
 
@@ -178,6 +223,7 @@ def forget_spots(sid):
 
 
 AI_LIKELY, AI_POSSIBLE = 75, 50        # AI-like score: "likely" / "possible" an AI-written or read-out answer
+READ_POSSIBLE = 60                      # read out: "possible" only from here (Gemini's 50 was "moderately formal" speech)
 
 
 def answers_report_rows(sid):
@@ -194,7 +240,8 @@ def answers_report(rec):
         ai_like, reading = int(a.get("ai_like") or 0), int(a.get("reading") or 0)
         top = max(ai_like, reading)
         verdict = ("likely" if top >= AI_LIKELY or a.get("flag") == "outside_help" else
-                   "possible" if top >= AI_POSSIBLE or a.get("flag") == "pasted_answer" else "unlikely")
+                   "possible" if ai_like >= AI_POSSIBLE or reading >= READ_POSSIBLE or a.get("flag") == "pasted_answer"
+                   else "unlikely")
         why = "; ".join(filter(None, [a.get("browser"), a.get("note")]))
         chk = a.get("check_result") or {}
         if chk.get("verdict") == "not_explained":       # asked about their own answer and couldn't explain it
@@ -267,7 +314,7 @@ def markdown(sid):
         L.append(f"- **Repeated glances to the same spot ({spot_text(sp)}): {sp['n']} times** · {sp['src']} · at {times}"
                  " (a note or another screen there?)")
     for d, n in _glance_pattern(ev):
-        L.append(f"- Repeated glances or look-aways to the {d}: {n}")
+        L.append(f"- Repeated glances or look-aways {side_words(d)}: {n}")
     conf = sum(e["confirmed"] for e in ev)
     if conf:
         L.append(f"- Seen by both sources: {conf}")

@@ -8,6 +8,7 @@
 import { postRaw } from "../common/api.js";
 import { toast } from "../common/dom.js";
 import { av } from "./interviewer.js";
+import { bargeIn } from "./listen.js";
 import { cfg, is3D } from "./settings.js";
 import { AV3D, BOT, S, SID } from "./state.js";
 import { caption, load, setStatus } from "./ui.js";
@@ -148,25 +149,43 @@ function whenSpeaking(fn) {
 
 // Speaks text; resolves when finished, or as soon as S.hush changes (End interview).
 // Captions follow the voice: each sentence appears when the interviewer starts saying it, not before.
-export async function say(text) {
+// interruptible: the candidate can cut in (listen.js bargeIn); she stops mid-sentence and the caller goes on to
+// listen. -> {interrupted}.
+export async function say(text, { interruptible = false, coding = false } = {}) {
+  if (S.preRoll) {                       // (a cut-in recording nobody picked up: not part of what comes after this line)
+    try { S.preRoll.rec.ondataavailable = null; S.preRoll.rec.stop(); } catch {}
+    S.preRoll = null;
+  }
   caption("");
+  let cut = false;
+  const unwatch = interruptible && cfg().interrupt !== false && S.micAn
+    ? bargeIn(() => { cut = true; av.stop(); }, { coding }) : () => {};
+  try { await sayInner(text, () => cut); } finally { unwatch(); }
+  if (cut) {
+    fetch(`/api/mock/${SID}/say`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "[the candidate cut in]", note: true }), keepalive: true }).catch(() => {});
+  }
+  return { interrupted: cut };
+}
+
+async function sayInner(text, isCut) {
   fetch(`/api/mock/${SID}/say`, {           // printed in the app's terminal next to the candidate's answers
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }), keepalive: true,
   }).catch(() => {});
   const hush = S.hush, parts = sentences(text), done = new Set();
   const bufs = parts.map((p, i) => { const b = fetchTTS(p); b.then(() => done.add(i), () => {}); return b; });
-  for (let i = 0; i < parts.length && S.hush === hush; i++) {
+  for (let i = 0; i < parts.length && S.hush === hush && !isCut(); i++) {
     try {
       if (S.ttsFails >= 2) throw new Error("skip");
       if (!done.has(i)) { av.setState("thinking"); setStatus("Preparing voice…"); }
       const clip = await bufs[i];
-      if (S.hush !== hush) break;
+      if (S.hush !== hush || isCut()) break;
       setStatus("Speaking…");
       const undo = whenSpeaking(() => caption(parts.slice(0, i + 1).join(" ")));
       try { await av.speakAudio(clip.audio, clip.visemes, parts[i]); } finally { undo(); }   // 2D only uses the audio
       S.ttsFails = 0;
     } catch (e) {
-      if (S.hush !== hush) break;
+      if (S.hush !== hush || isCut()) break;
       if (e.message !== "skip") {
         S.ttsFails++; console.warn("TTS:", e);
         toast(`Voice unavailable (${e.message}). Using the browser voice.`, 8000);

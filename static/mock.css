@@ -203,3 +203,29 @@ body.candidate .selfview { bottom: 12px; right: 16px; }
 body.candidate .typed { max-width: min(680px, calc(100% - 360px)); }   /* (room for the camera in the corner) */
 /* a short window: a smaller answer box, so it all still fits */
 @media (max-height: 720px) { body.candidate .typed textarea { min-height: 80px; height: 80px; } body.candidate { --cand-room: 400px; } }
+/* a candidate's coding problem: the interviewer on the left (with the caption, the status and the buttons), the
+   problem and the code on the right, filling the window, instead of everything in one column with empty sides */
+body.candidate .stage.coding { display: grid; grid-template-columns: minmax(280px, 34%) minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr); column-gap: 24px; row-gap: 10px;
+  align-items: start; justify-items: center; align-content: stretch; height: calc(100vh - 110px); }
+body.candidate .stage.coding > * { grid-column: 1; }
+body.candidate .stage.coding #avatar, body.candidate .stage.coding #avatar.three {
+  grid-row: 1; width: 100%; max-width: none; height: auto; aspect-ratio: 1 / 1;
+  max-height: min(52vh, calc(100vh - 420px)); }        /* (the room left after the caption, status and buttons) */
+body.candidate .stage.coding .caption { grid-row: 2; height: auto; min-height: 4.2em; max-height: 5.7em; width: 100%;
+  overflow-y: auto; }             /* (a scrolling box may shrink to nothing in a grid: 3 lines at least, or it overlaps) */
+body.candidate .stage.coding .caption:empty { display: block; min-height: 0; }
+body.candidate .stage.coding .status { grid-row: 3; flex-wrap: wrap; justify-content: center; text-align: center; }
+body.candidate .stage.coding .controls { grid-row: 4; flex-wrap: wrap; }
+body.candidate .stage.coding .problem { grid-column: 2; grid-row: 1; justify-self: stretch; align-self: stretch;
+  width: auto; max-width: none; max-height: none; min-height: 0; }    /* as tall as the interviewer, scrolling */
+body.candidate .stage.coding .typed { grid-column: 2; grid-row: 2 / -1; justify-self: stretch; align-self: stretch;
+  width: auto; max-width: none; display: flex; flex-direction: column; min-height: 0; }
+body.candidate .stage.coding .typed textarea { flex: 1; min-height: 200px; height: auto; resize: none; }
+/* their camera: a small picture in the interviewer's top-left corner (as in a video call), off the code and the buttons */
+body.candidate .stage.coding .selfview { right: auto; bottom: auto; left: 22px; top: 22px; width: 120px; }
+/* a narrow window: back to one column */
+@media (max-width: 900px) {
+  body.candidate .stage.coding { display: flex; height: auto; }
+  body.candidate .stage.coding #avatar, body.candidate .stage.coding #avatar.three { aspect-ratio: 16 / 9; max-width: 420px; }
+}

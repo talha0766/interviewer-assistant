@@ -19,9 +19,13 @@ const DRAG_TO_TURN = false;   // the interviewer can't be turned or moved by dra
 
 export const BACKGROUNDS = { room: "Living room", office: "Office", plain: "Plain" };
 const BUILDERS = { room: buildRoom, office: buildOffice };   // 3D backgrounds; "plain" has none
-// "photo:<file>": a photo from static/avatar3d/backgrounds/ behind the interviewer, the way a video-call app puts a
-// person in front of a background picture (the 3D canvas is transparent where there's no avatar)
+// "photo:<file>": a photo from static/avatar3d/backgrounds/ behind the interviewer, shown as it is (never brightened),
+// filling the picture and staying still, like a video-call app's background picture: the interviewer moves, not the
+// room. The interviewer is only shown chest up or head with a photo (Waist up / Full body become Chest up), and the
+// head view brings them only part of the way closer (PHOTO_HEAD_BACK), so they stay in scale with the room.
 const PHOTO = /^photo:[\w.-]+\.(jpe?g|png|webp)$/i;
+const PHOTO_VIEW = { mid: "upper", full: "upper" };
+const PHOTO_HEAD_BACK = 1.2;   // m further back than TalkingHead's own head view (2 m out; chest up is 4.5 m)
 const known = (name) => !!BACKGROUNDS[name] || PHOTO.test(name || "");
 
 const CSS = `
@@ -63,7 +67,7 @@ export class Avatar3D {
     this.head = new TalkingHead(this.root, {
       lipsyncModules: ["en"],          // only used when no mouth shapes come with the audio
       lipsyncLang: "en",
-      cameraView: view,
+      cameraView: PHOTO.test(background || "") ? PHOTO_VIEW[view] || view : view,   // (with a photo, see PHOTO_VIEW)
       cameraRotateEnable: false,       // the camera stays put, and the avatar can't be dragged round (see turnable)
       cameraPanEnable: false,
       cameraZoomEnable: false,
@@ -179,6 +183,7 @@ export class Avatar3D {
     if (old) scene.remove(old);
     const build = BUILDERS[this.background];
     if (build) { const bg = build(); bg.name = "background"; scene.add(bg); }
+    if (this.head.armature) this.setView(this.view);   // (a photo changes the framing, see PHOTO_VIEW)
     this.applyLighting();
   }
 
@@ -194,6 +199,27 @@ export class Avatar3D {
     if (gesture) {
       try { this.head.playGesture(gesture, 3, Math.random() < 0.5); } catch (e) { this.onError(e); }   // either hand
     }
+  }
+
+  // The interviewer's visible reaction, chosen by the model that hears the candidate's reply (server/ai/hear.py
+  // EMOTE_RULE): none nod smile thinking thumbup ok index shrug handup. Acted with TalkingHead's own gestures and
+  // animated emojis ("yes" is its nod). In a screening (screening = true) nothing that gives a grade away: a thumbs-up
+  // or OK becomes a nod.
+  emote(name, { screening = false } = {}) {
+    if (!name || name === "none" || !this.head.armature) return;
+    if (screening && (name === "thumbup" || name === "ok")) name = "nod";
+    const [gesture, secs, mood] = {
+      nod: ["yes", 1.6], smile: ["😊", 2.5, "happy"], thinking: ["🤔", 2.5],
+      thumbup: ["thumbup", 2.5, "happy"], ok: ["ok", 2.5, "happy"], index: ["index", 2],
+      shrug: ["shrug", 2, "happy"], handup: ["handup", 2.5, "happy"],
+    }[name] || [];
+    if (!gesture) return;
+    clearTimeout(this.calmTimer);
+    try {
+      if (mood && mood !== this.mood) { this.head.setMood(mood); this.mood = mood; }
+      this.head.playGesture(gesture, secs, Math.random() < 0.5);
+    } catch (e) { this.onError(e); }
+    this.calm(4000);
   }
 
   // After an answer: go back to the avatar's usual mood a few seconds later.
@@ -229,7 +255,9 @@ export class Avatar3D {
 
   setView(view) {
     this.view = view;
-    try { this.head.setView(view, { cameraY: this.facing.cameraY }); } catch (e) { this.onError(e); }
+    const photo = PHOTO.test(this.background), shown = photo ? PHOTO_VIEW[view] || view : view;
+    const opt = { cameraY: this.facing.cameraY, ...(photo && shown === "head" ? { cameraDistance: PHOTO_HEAD_BACK } : {}) };
+    try { this.head.setView(shown, opt); } catch (e) { this.onError(e); }
   }
 
   // Straighten an avatar that doesn't face the camera properly (each model sits a little differently):

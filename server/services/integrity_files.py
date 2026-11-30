@@ -48,12 +48,14 @@ def mp_file(name) -> Path:
 
 
 def warm():
-    """Download the MediaPipe files in the background, so the first check doesn't wait for them."""
+    """Download the camera checks' files in the background (at start-up, and when a camera link is made), so the
+    first interview doesn't wait for them. Files already there are skipped; a failure is retried on first use."""
     def run():
         for n in MP_FILES:
+            if (MP_DIR / MP_VERSION / n).exists():
+                continue
             try:
                 mp_file(n)
             except Exception as e:
                 print(f"[integrity] couldn't download {n}: {e}", flush=True)
     threading.Thread(target=run, daemon=True).start()
-

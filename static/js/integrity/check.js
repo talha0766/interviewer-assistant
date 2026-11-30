@@ -56,8 +56,9 @@ $("#agree").onclick = async () => {
 
 // A phone, or another person, seemed to be in view: one picture of that moment goes to the interviewer (the consent
 // text says so).
-function sendSnapshot(blob, { kind, score }) {
+function sendSnapshot(blob, { kind, score, clean }) {
   const fd = new FormData();
+  if (clean) fd.append("clean", clean, "clean.jpg");   // (the same moment without circles: what Gemini looks at)
   fd.append("image", blob, kind + ".jpg");
   fd.append("kind", kind); fd.append("score", String(score)); fd.append("at", String(Date.now() / 1000));
   fetch(`/api/integrity/${SID}/snapshot`, { method: "POST", body: fd }).catch(() => {});

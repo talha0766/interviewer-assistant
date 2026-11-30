@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Camera debugger{% if sid %} - interview {{ sid }}{% endif %}</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; background: #15171a; color: #e6e6e6; }
+  header { position: sticky; top: 0; z-index: 5; background: #1e2125; padding: 10px 16px; border-bottom: 1px solid #2c3036;
+           display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header label { display: flex; gap: 6px; align-items: center; color: #b8bcc2; }
+  a { color: #7fb3ff; }
+  main { padding: 14px 16px; }
+  .note { color: #9aa0a8; margin: 0 0 12px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .card { background: #1e2125; border: 2px solid #2c3036; border-radius: 6px; padding: 6px; width: var(--w, 320px); }
+  .card.sent { border-color: #f5a623; width: calc(var(--w, 320px) * 2 + 16px); }
+  .card.sent.phone { border-color: #ff4d4d; }
+  .card.sent.spot { border-color: #4d9bff; }
+  .card.sent.people { border-color: #b36bff; }
+  .card.event { width: auto; border-style: dashed; color: #ffcf7a; }
+  .pic { position: relative; display: block; }
+  .pic img { width: 100%; display: block; border-radius: 3px; }
+  .pics { display: flex; gap: 6px; }
+  .pics > div { flex: 1; }
+  .box { position: absolute; border: 2px solid #f5a623; box-sizing: border-box; pointer-events: none; }
+  .box.person { border-color: #b36bff; border-style: dashed; }
+  .box.sure { border-color: #ff4d4d; }
+  .box span { position: absolute; top: -17px; left: -2px; font-size: 11px; background: rgba(0,0,0,.7); padding: 0 3px; white-space: nowrap; }
+  .cap { font-size: 12px; color: #b8bcc2; margin-top: 4px; }
+  .cap b { color: #fff; }
+  .yes { color: #5be37a; font-weight: 600; }
+  .no { color: #9aa0a8; }
+  .err { color: #ff6b6b; }
+  table { border-collapse: collapse; }
+  td, th { padding: 6px 12px; border-bottom: 1px solid #2c3036; text-align: left; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+{% if not sid %}
+<header><h1>Camera debugger</h1></header>
+<main>
+  <p class="note">{% if on %}On (INTEGRITY_FRAMES=1).{% else %}Off: set INTEGRITY_FRAMES=1 in .env and restart to record.{% endif %}
+    Files are deleted {{ keep|round|int }} h after an interview's last frame.</p>
+  {% if rows %}
+  <table><tr><th>Interview</th><th>Frames</th><th>Last frame</th></tr>
+  {% for sid_, n, t in rows %}
+    <tr><td><a href="/debug/frames/{{ sid_ }}">interview {{ sid_ }}</a></td><td>{{ n }}</td>
+        <td>{{ t }}</td></tr>
+  {% endfor %}</table>
+  {% else %}<p>Nothing recorded yet.</p>{% endif %}
+</main>
+{% else %}
+<header>
+  <h1><a href="/debug/frames">Camera debugger</a> · interview {{ sid }}</h1>
+  <label><input type="checkbox" id="fFrames" checked> frames</label>
+  <label><input type="checkbox" id="fSent" checked> pictures sent</label>
+  <label><input type="checkbox" id="fEvents" checked> flags</label>
+  <label>phone guess at least <input type="number" id="fMin" value="0" min="0" max="100" step="5" style="width:60px">%</label>
+  <label><input type="checkbox" id="fNear"> only within 5 s of a picture sent</label>
+  <label>size <input type="range" id="fSize" min="160" max="640" value="320"></label>
+  <span id="count" class="note"></span>
+</header>
+<main>
+  <p class="note">Orange boxes: phone guesses (red = sure, at 50%+); dashed purple: people. "steady" guesses sit where
+    guesses keep coming from (headphones, glasses). Click a picture to open it full size. Times count from the start
+    of the interview.</p>
+  <div class="grid" id="grid">
+  {% for e in items %}
+    {% if e.type == "frame" %}
+    <div class="card frame" data-at="{{ e.at }}" data-phone="{{ ((e.phone or 0) * 100)|round|int }}">
+      <a class="pic" href="/debug/frames/{{ sid }}/{{ e.file }}" target="_blank"><img loading="lazy" src="/debug/frames/{{ sid }}/{{ e.file }}">
+        {% for b in e.phones or [] %}<div class="box{% if b[4] >= 0.5 %} sure{% endif %}" style="left:{{ b[0] / e.w * 100 }}%;top:{{ b[1] / e.h * 100 }}%;width:{{ b[2] / e.w * 100 }}%;height:{{ b[3] / e.h * 100 }}%"><span>phone {{ (b[4] * 100)|round|int }}%</span></div>{% endfor %}
+        {% for b in e.people or [] %}<div class="box person" style="left:{{ b[0] / e.w * 100 }}%;top:{{ b[1] / e.h * 100 }}%;width:{{ b[2] / e.w * 100 }}%;height:{{ b[3] / e.h * 100 }}%"></div>{% endfor %}
+      </a>
+      <div class="cap"><b>{{ e.clock }}</b> · phone {{ ((e.phone or 0) * 100)|round|int }}%
+        {% if e.fresh %}· new spot {{ (e.fresh * 100)|round|int }}%{% endif %}
+        {% if e.steady %}· {{ e.steady }} steady{% endif %}
+        {% if e.flag %}· <span class="err">phone flag</span>{% endif %}
+        · faces {{ e.faces if e.faces is not none else "?" }}
+        {% if e.looks %}· {{ e.looks|join(", ") }}{% endif %}</div>
+    </div>
+    {% elif e.type == "sent" %}
+    <div class="card sent {{ e.kind }}" data-at="{{ e.at }}" data-sent="1">
+      <div class="pics">
+        <div><a class="pic" href="/debug/frames/{{ sid }}/{{ e.tag }}.jpg" target="_blank"><img loading="lazy" src="/debug/frames/{{ sid }}/{{ e.tag }}.jpg"></a>
+          <div class="cap">what people see</div></div>
+        {% if e.clean %}<div><a class="pic" href="/debug/frames/{{ sid }}/{{ e.tag }}-clean.jpg" target="_blank"><img loading="lazy" src="/debug/frames/{{ sid }}/{{ e.tag }}-clean.jpg"></a>
+          <div class="cap">what Gemini saw</div></div>{% endif %}
+      </div>
+      <div class="cap"><b>{{ e.clock }}</b> · sent: {{ e.kind|replace("_", " ") }}{% if e.score %} ({{ (e.score * 100)|round|int if e.kind != "people" else e.score|int }}{% if e.kind != "people" %}%{% else %} people{% endif %}){% endif %}
+        {% if e.saved_as %}· saved as debug/integrity/{{ e.saved_as }}{% endif %}<br>
+        Gemini:
+        {% if not e.answer %}<span class="no">no answer (not asked, or still waiting)</span>
+        {% elif e.answer.error %}<span class="err">failed: {{ e.answer.error }}</span>
+        {% else %}<span class="{{ 'yes' if e.answer.yes else 'no' }}">{{ "yes" if e.answer.yes else "no" }}</span> - {{ e.answer.what }}{% endif %}</div>
+    </div>
+    {% else %}
+    <div class="card event" data-at="{{ e.at }}" data-event="1"><b>{{ e.clock }}</b> flag: {{ e.text }}</div>
+    {% endif %}
+  {% endfor %}
+  </div>
+  {% if not items %}<p>No frames for this interview{% if not on %} (INTEGRITY_FRAMES is off){% endif %}.</p>{% endif %}
+</main>
+<script>
+  const $ = (id) => document.getElementById(id), cards = [...document.querySelectorAll(".card")];
+  const sentAt = cards.filter((c) => c.dataset.sent).map((c) => +c.dataset.at);
+  function apply() {
+    const min = +$("fMin").value || 0, near = $("fNear").checked;
+    let shown = 0;
+    for (const c of cards) {
+      const at = +c.dataset.at;
+      let ok = c.classList.contains("frame") ? $("fFrames").checked && +c.dataset.phone >= min
+             : c.dataset.sent ? $("fSent").checked : $("fEvents").checked;
+      if (ok && near && !c.dataset.sent) ok = sentAt.some((t) => Math.abs(t - at) <= 5);
+      c.classList.toggle("hide", !ok); shown += ok;
+    }
+    $("count").textContent = `${shown} of ${cards.length} shown`;
+  }
+  ["fFrames", "fSent", "fEvents", "fMin", "fNear"].forEach((id) => $(id).addEventListener("input", apply));
+  $("fSize").addEventListener("input", () => $("grid").style.setProperty("--w", $("fSize").value + "px"));
+  apply();
+</script>
+{% endif %}
+</body>
+</html>

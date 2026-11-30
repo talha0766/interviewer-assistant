@@ -30,7 +30,7 @@ async function finish(btn) {
     for (const [k] of STEPS) {
       status[k] = { running: true }; draw(status);
       try {
-        const r = await api(`/api/sessions/${sid}/${k}`, { json: {} });
+        const r = await api(`/api/sessions/${sid}/${k}`, { json: k === "evaluate" ? { if_stale: true } : {} });   // (the scorecard: only if something new happened since it was made)
         if (k === "evaluate" && r.waiting) {            // answers kept while Gemini was busy (services/deferred.py)
           status[k] = { ok: false, msg: "still grading kept answers" };
           status.note = `${r.waiting} answer${r.waiting > 1 ? "s" : ""} kept while Gemini was busy ${r.waiting > 1 ? "are" : "is"} still being graded. ` +

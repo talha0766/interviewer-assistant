@@ -70,32 +70,53 @@ export async function yoloxDetector({ device = "webgpu", scoreThreshold = 0.1 } 
   const g = canvas.getContext("2d", { willReadFrequently: true });
   const input = new Float32Array(3 * SIZE * SIZE), plane = SIZE * SIZE;
 
-  async function detectForVideo(img) {
-    const w0 = img.videoWidth || img.width, h0 = img.videoHeight || img.height;
-    if (!w0 || !h0) return { detections: [] };
-    const r = Math.min(SIZE / w0, SIZE / h0);
+  // One pass over the part (sx, sy, sw, sh) of the picture -> boxes in the whole picture's pixels.
+  async function pass(img, sx, sy, sw, sh) {
+    const r = Math.min(SIZE / sw, SIZE / sh);
     g.fillStyle = "rgb(114,114,114)"; g.fillRect(0, 0, SIZE, SIZE);   // YOLOX's padding colour
-    g.drawImage(img, 0, 0, Math.round(w0 * r), Math.round(h0 * r));
+    g.drawImage(img, sx, sy, sw, sh, 0, 0, Math.round(sw * r), Math.round(sh * r));
     const px = g.getImageData(0, 0, SIZE, SIZE).data;
     for (let i = 0, j = 0; j < plane; i += 4, j++) {                  // HWC RGBA 0-255 -> CHW BGR 0-255 (as trained, cv2)
       input[j] = px[i + 2]; input[plane + j] = px[i + 1]; input[2 * plane + j] = px[i];
     }
     const feeds = { [session.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, SIZE, SIZE]) };
     const out = (await session.run(feeds))[session.outputNames[0]];
-    const d = out.data;
-    const boxes = [];
+    const d = out.data, boxes = [];
     for (let a = 0; a < GRID.count; a++) {
       const o = a * NUM, obj = d[o + 4];
       if (obj < scoreThreshold) continue;
       for (const k in CLASSES) {
         const score = obj * d[o + 5 + +k];
         if (score < scoreThreshold) continue;
-        const s = GRID.st[a], cx = (d[o] + GRID.gx[a]) * s, cy = (d[o + 1] + GRID.gy[a]) * s;
-        const w = Math.exp(d[o + 2]) * s, h = Math.exp(d[o + 3]) * s;
-        boxes.push({ cls: k, score, x: (cx - w / 2) / r, y: (cy - h / 2) / r, w: w / r, h: h / r });
+        const st = GRID.st[a], cx = (d[o] + GRID.gx[a]) * st, cy = (d[o + 1] + GRID.gy[a]) * st;
+        const w = Math.exp(d[o + 2]) * st, h = Math.exp(d[o + 3]) * st;
+        boxes.push({ cls: k, score, x: sx + (cx - w / 2) / r, y: sy + (cy - h / 2) / r, w: w / r, h: h / r });
       }
     }
     out.dispose?.();
+    return boxes;
+  }
+
+  // focus = {x, y, w, h} in pixels (around the candidate's face, from face.js): closer looks at its two halves. In the
+  // whole 640x480 picture a phone is only ~60 px across after shrinking to 416, and the back of a phone (a plain slab
+  // with a camera bar) then scores 15%; seen closer it scores 60%. A phone held up is near the face, or in front of it.
+  async function detectForVideo(img, ts, focus = null, { corners = true } = {}) {
+    const w0 = img.videoWidth || img.width, h0 = img.videoHeight || img.height;
+    if (!w0 || !h0) return { detections: [] };
+    let boxes = await pass(img, 0, 0, w0, h0);
+    if (focus) {
+      const x = Math.max(0, Math.round(focus.x)), y = Math.max(0, Math.round(focus.y));
+      const w = Math.min(w0 - x, Math.round(focus.w)), h = Math.min(h0 - y, Math.round(focus.h));
+      if (w > 64 && h > 32) {                          // its left and right halves (overlapping): closer still
+        const hw = Math.round(w * 0.6);
+        for (const tx of [x, x + w - hw]) boxes = boxes.concat((await pass(img, tx, y, hw, h)).filter((b) => b.cls === "67"));
+      }
+    }
+    if (corners) {                                     // the bottom corners, closer: a phone held low at the edge of
+      const cw = Math.round(w0 * 0.5), ch = Math.round(h0 * 0.5);   // the picture (half out of view, side-on) scored
+      for (const tx of [0, w0 - cw])                   // nothing in the whole picture and 20% seen closer (interview 2)
+        boxes = boxes.concat((await pass(img, tx, h0 - ch, cw, ch)).filter((b) => b.cls === "67"));
+    }
     return {
       detections: nms(boxes).map((b) => ({
         categories: [{ categoryName: CLASSES[b.cls], score: b.score }],

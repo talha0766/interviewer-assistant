@@ -46,6 +46,8 @@ button:disabled { opacity:.6; cursor:wait; }
 .seg .spk { padding:1px 6px; font-size:12px; border-radius:10px; }
 .seg.Interviewer .spk { background:#e6edff; color:#1d3a9e; border-color:#c7d4ff; }
 .seg.Candidate .spk { background:#e3f5ea; color:#145c34; border-color:#bfe6cf; }
+.seg .typed-label { font-size:12px; color:var(--mute); }
+.seg .typed-code { margin:3px 0 0; padding:8px 10px; background:#f6f7f9; border:1px solid #e3e6ea; border-radius:6px; white-space:pre-wrap; overflow-x:auto; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .seg.Other .spk { background:#eee; color:#444; border-color:#ddd; }
 .seg.Candidate .txt { font-weight:500; }
 button.rec.on { background:var(--bad); border-color:var(--bad); }

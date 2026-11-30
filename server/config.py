@@ -38,6 +38,13 @@ AUDIO_MODEL = os.getenv("GEMINI_AUDIO_MODEL", MODEL)
 GEMINI_TIMEOUT = _float("GEMINI_TIMEOUT", 90)
 INTEGRITY_AUDIO_FLAG = _float("INTEGRITY_AUDIO_FLAG", 60)       # voice integrity scores (0-100) from this up are flagged
 INTEGRITY_GEMINI_CHECK = os.getenv("INTEGRITY_GEMINI_CHECK", "1") != "0"   # Gemini double-checks phone / person pictures
+INTEGRITY_SAVE_SPOTS = os.getenv("INTEGRITY_SAVE_SPOTS", "0") == "1"   # keep every spot-check picture (to see what the camera saw)
+# the camera debugger (for working on the camera checks, not part of the app): the candidate's camera page sends a
+# plain frame every INTEGRITY_FRAMES_EVERY s with what the checks made of it, and every picture sent to Gemini is kept
+# with its answer, in debug/frames/<interview>/; deleted INTEGRITY_FRAMES_KEEP_H hours after the last one
+INTEGRITY_FRAMES = os.getenv("INTEGRITY_FRAMES", "0") == "1"
+INTEGRITY_FRAMES_EVERY = max(0.5, _float("INTEGRITY_FRAMES_EVERY", 1))
+INTEGRITY_FRAMES_KEEP_H = _float("INTEGRITY_FRAMES_KEEP_H", 1)
 INTEGRITY_DEBUG_SNAPS = os.getenv("INTEGRITY_DEBUG_SNAPS", "1") != "0"   # pictures of "maybe a phone" moments too   # seconds one call may take before it's dropped and tried again
 # used when the main model is overloaded (503) or rate-limited (429). Comma-separated for more than one;
 # default = whichever of flash / flash-lite isn't main

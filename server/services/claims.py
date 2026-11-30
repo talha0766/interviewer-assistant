@@ -31,14 +31,16 @@ def _seg_max(sid):
 
 
 def refresh(sid, wait=True):
-    """Builds the claims list again. wait=False: skip if one is already being built, or nothing was said since."""
+    """Builds the claims list again, unless nothing was said since it was built. wait=False: also skip if one is
+    already being built."""
     lock = _locks.setdefault(sid, threading.Lock())
     if not lock.acquire(blocking=wait):
         return db.get_artifact(sid, "claims")
     try:
         saved = db.get_artifact(sid, "claims") or {}
-        if not wait and saved.get("items") is not None and saved.get("seg_max") == _seg_max(sid):
-            return saved
+        if saved.get("items") is not None and saved.get("seg_max") == _seg_max(sid):
+            return saved    # nothing said since: the same list (built again, it came out 7 claims / 2 supported in the
+                            # log and 6 / 0 in the report a minute later, for the same transcript)
         s = history.session(sid, with_rounds=False)
         if not s:                                # deleted meanwhile
             return None

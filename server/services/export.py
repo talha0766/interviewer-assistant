@@ -84,6 +84,12 @@ def _save(doc):
 
 
 # ---------------------------------------------------------------- summary
+def _qline(text, n=160):
+    """A question as one short line: a coding problem's whole statement (with its examples) broke the list."""
+    first = next((x.strip() for x in str(text or "").splitlines() if x.strip()), "")
+    return first if len(first) <= n else first[:n].rsplit(" ", 1)[0] + "…"
+
+
 def summary_markdown(sid, level=2):
     """The structured summary as Markdown (also used inside the full report). '' if there is none yet."""
     sm = db.get_artifact(sid, "summary")
@@ -93,9 +99,9 @@ def summary_markdown(sid, level=2):
     L = [f"{h} Summary", sm["overview"], "", f"**Candidate:** {sm['background']}", "",
          f"**Recommendation:** {sm['recommendation']} - {sm['rationale']}", "", f"{h}# Questions and answers"]
     for i, q in enumerate(sm["questions"], 1):
-        L += [f"{i}. **{q['question']}** ({q['score']}/5, {q['verdict'].replace('_', ' ')})  ", f"   {q['answer_summary']}"]
+        L += [f"{i}. **{_qline(q['question'])}** ({q['score']}/5, {q['verdict'].replace('_', ' ')})  ", f"   {q['answer_summary']}"]
     for title, key in (("Strengths", "strengths"), ("Concerns", "concerns")):
-        L += ["", f"{h}# {title}"] + [f"- **{p['point']}** - {p['evidence']}" for p in sm[key]]
+        L += ["", f"{h}# {title}"] + ([f"- **{p['point']}** - {p['evidence']}" for p in sm[key]] or ["None noted."])
     for title, key in (("Open questions", "open_questions"), ("Focus for the next round", "next_round_focus")):
         L += ["", f"{h}# {title}"] + [f"- {x}" for x in sm[key]]
     if sm.get("progress"):
@@ -120,7 +126,7 @@ def summary(sid, fmt):
     doc.add_heading("Questions and answers", 2)
     for q in sm["questions"]:
         p = doc.add_paragraph(style="List Number")
-        p.add_run(q["question"]).bold = True
+        p.add_run(_qline(q["question"], 400)).bold = True
         p.add_run(f"  ({q['score']}/5, {q['verdict'].replace('_', ' ')})\n{q['answer_summary']}")
     for title, key in (("Strengths", "strengths"), ("Concerns", "concerns")):
         doc.add_heading(title, 2)

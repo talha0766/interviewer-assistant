@@ -9,6 +9,7 @@
     services/        grading, background notes, recording jobs, report, mock helpers, access (admin / candidates)
     routes/          Flask blueprints (URL handlers)
 """
+import os
 from . import config  # first: loads .env before anything else reads settings
 
 from flask import Flask, jsonify, request  # noqa: E402
@@ -30,7 +31,15 @@ def create_app():
     from . import routes
     routes.register(app)
 
-    from .services import backgrounds
+    from .services import backgrounds, integrity_files
+    if not app.testing and not os.environ.get("NO_WARM"):
+        integrity_files.warm()      # the camera checks' files (face tracker, YOLOX), fetched once, in the background
+        from .services import integrity_frames
+        integrity_frames.start_sweeper()   # the camera debugger's files: deleted INTEGRITY_FRAMES_KEEP_H after
+        if config.INTEGRITY_FRAMES:        # an interview's last one (even with it since turned off)
+            print(f"[frames] camera debugger on: a frame every {config.INTEGRITY_FRAMES_EVERY:g} s from the candidate's "
+                  f"camera, in debug/frames/<interview>/, deleted {config.INTEGRITY_FRAMES_KEEP_H:g} h after the last "
+                  f"one", flush=True)
     app.jinja_env.globals["background_photos"] = backgrounds.photos   # Background list: photos in static/avatar3d/backgrounds
 
     from .services import access

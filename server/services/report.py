@@ -4,6 +4,21 @@ from .. import db
 from . import delivery, export, integrity, timing
 
 
+SKIPPED = {"button": "skipped (pressed Skip)", "silent": "skipped (said nothing)", "said": "skipped (asked to)",
+           "dont_know": "0/5 (didn't know / understand)"}
+
+
+def _grade(ev):
+    """The Questions asked table's grade: 3/5, or how it was skipped; "not answered" if it never was."""
+    if not ev:
+        return "not answered"
+    if ev.get("skipped") == "after_answer":    # answered, then pressed Skip: the grade of what they said
+        return f"{ev.get('score', '')}/5 (then pressed Skip)"
+    if ev.get("skipped"):
+        return SKIPPED.get(ev["skipped"], "skipped")
+    return f"{ev.get('score', '')}/5" if ev.get("status") != "pending" else "being graded"
+
+
 def markdown(sid):
     s = db.get_session(sid)
     card = db.get_artifact(sid, "scorecard") or {}
@@ -18,10 +33,11 @@ def markdown(sid):
         L += [f"| {c['name']} | {c['score']}/5 | {c['evidence']} |" for c in card["competencies"]]
         tc = card["technical_competency"]
         L += ["", f"## Technical competency: {tc['score']}/5 ({tc['estimated_level']})", tc["assessment"],
-              f"- Depth: {', '.join(tc['depth_areas'])}", f"- Gaps: {', '.join(tc['gap_areas'])}",
+              *([f"- Depth: {', '.join(tc['depth_areas'])}"] if tc.get("depth_areas") else []),   # (no empty lines)
+              *([f"- Gaps: {', '.join(tc['gap_areas'])}"] if tc.get("gap_areas") else []),
               "", f"**Communication:** {card['communication_score']}/5", "", "## Strengths"]
-        L += [f"- **{p['point']}** - {p['evidence']}" for p in card["strengths"]]
-        L += ["", "## Weaknesses"] + [f"- **{p['point']}** - {p['evidence']}" for p in card["weaknesses"]]
+        L += [f"- **{p['point']}** - {p['evidence']}" for p in card["strengths"]] or ["None noted."]
+        L += ["", "## Weaknesses"] + ([f"- **{p['point']}** - {p['evidence']}" for p in card["weaknesses"]] or ["None noted."])
         L += ["", "## Feedback for the candidate", card["feedback_for_candidate"],
               "", "## Feedback for the hiring team", card["feedback_for_hiring_team"],
               "", "## Next steps"] + [f"- {x}" for x in card["suggested_next_steps"]]
@@ -36,7 +52,7 @@ def markdown(sid):
     if asked:
         L += ["", "## Questions asked", "| # | Question | Grade | Response timing |", "|---|---|---|---|"]
         L += [f"| {i} | {q['question'][:160].replace(chr(10), ' ')} | "
-              f"{str((q.get('evaluation') or {}).get('score', '')) + '/5' if q.get('evaluation') else ''} | {timing.label(q.get('timing'))} |"
+              f"{_grade(q.get('evaluation'))} | {timing.label(q.get('timing'))} |"
               for i, q in enumerate(asked, 1)]
     dl = delivery.session_summary(asked)
     if dl:

@@ -146,27 +146,32 @@ export async function start() {
   };
   av.react?.({ mood: "happy", gesture: "handup" });   // 3D: a friendly wave hello
   const introSpoken = say(introText(count));          // queues the intro's sentences first...
-  [HOLD_FIRST[0], HOLD_NEXT[0], HOLD_CODING[0], HOLD_ANSWER[0]].forEach((a) => prefetch(a));   // (short lines, ready for later)
+  [HOLD_FIRST[0], HOLD_NEXT[0], HOLD_CODING[0], HOLD_ANSWER[0], THEIRS_ASK].forEach((a) => prefetch(a));   // (short lines, ready for later)
   const first = ahead(firstP, 0);                      // ...then question 1 behind them
   await introSpoken;
   if (endedEarly()) return;
   if (cfg().warmup) { await warmupQuestion(); if (endedEarly()) return; }
   let q = await settle(first, "One moment, I'm getting the first question ready…", HOLD_FIRST);
+  // not ready (the AI busy, a dropped connection): try again rather than ending the interview a few seconds in
+  // (that also switched the candidate's camera checks off while the page seemed to carry on)
+  for (let tries = 0; !q && tries < 3 && !S.stop; tries++) {
+    await new Promise((ok) => setTimeout(ok, 8000));
+    q = await settle(nextQuestion(""), "Still getting the first question ready…", HOLD_FIRST);
+  }
   if (endedEarly()) return;
-  if (!q) { toast("⚠ Couldn't prepare the questions. Please try again in a minute.", 9000); return reset(); }
+  if (!q) {
+    await say("I'm sorry, I'm having trouble getting the questions ready. Please try again in a few minutes.").catch(() => {});
+    toast("⚠ Couldn't prepare the questions. Please try again in a minute.", 9000); return reset();
+  }
 
   if (cfg().cover) await coveredRun([q]);
   else {
-    let replaced = 0;                                  // questions they couldn't answer get another in their place
+    // exactly the number of questions the intro promised: one they couldn't answer still counts (an extra one in
+    // its place made it "the fourth question" after "I have 3 questions for you")
     for (let i = 0; i < count && q && !S.stop; i++) {
       const nextP = i + 1 < count ? ahead(nextQuestion(""), i + 1) : null;   // the next one, while this one runs
       const out = await askThread(q, leads[i], 0);
-      if (out === "unanswered" && replaced < MAX_REPLACED && !S.stop) {
-        replaced++; i--;                               // (doesn't count: the same number of questions answered)
-        leads[i + 1] = pick(["Here's a different one. ", "Let's try another one. "]);
-        q = await settle(nextP || ahead(nextQuestion(""), i + 1), "One moment…");
-        continue;
-      }
+      if (out === "unanswered" && nextP) leads[i + 1] = pick(["Here's a different one. ", "Let's try another one. "]);
       q = nextP && !S.stop ? await settle(nextP, "One moment…") : null;
     }
   }
@@ -182,6 +187,7 @@ export async function start() {
       "screen, or paste your code into the chat, and talk me through it. Tell me when you're done. " : "";
     if (codingQ && !S.stop) await askThread(codingQ, "Now let's do a coding problem. " + how, 0);
   }
+  await lateCheck();
   await wrapUp();
 }
 
@@ -193,7 +199,14 @@ const HOLD_CODING = ["Give me a moment to pull up the coding problem.", "Sorry, 
 const PROBE_REPLY = new Set(["clarify", "repeat", "dont_know", "meta", "check"]);   // remarks mid-coding worth answering
 const HOLD_RETRY = ["Sorry, the connection seems a bit slow. Bear with me a moment.",
                     "Still working on it. Thanks for your patience.", "Almost there, just a little longer."];
-const HOLD_ANSWER = ["Give me a second to think about that.", "Sorry, this is taking me a little longer than usual."];
+const HOLD_ANSWER = ["Give me a second.", "Sorry, this is taking me a little longer than usual."];
+// Only when hearing an answer is really slow (8 s): a quick "Okay." / "Right." on every reply played before she
+// knew what she'd say ("Okay." then "Please continue.", "Right." then a rewording) and sounded mechanical.
+const holdAnswer = () => holdOn(HOLD_ANSWER, [8000, 20000]);
+// Something said right before listening: the candidate can cut in (cfg().interrupt), and she stops to listen.
+// Not while a coding problem is on screen (keyboard noise; they're writing).
+// (during a coding problem too: the bar is higher there, for the keyboard; see listen.js bargeIn)
+const ask = (text) => say(text, { interruptible: true, coding: problemShown() });
 
 // Says lines[i] after at[i] ms unless stopped first. -> stop(): cancels the rest and waits for a line in progress.
 function holdOn(lines, at) {
@@ -201,15 +214,15 @@ function holdOn(lines, at) {
   const timers = at.map((ms, i) => setTimeout(() => { if (!S.stop && lines[i]) speaking = say(lines[i]); }, ms));
   return async () => { timers.forEach(clearTimeout); if (speaking) await speaking.catch(() => {}); };
 }
-const MAX_REPLACED = 2;   // questions asked in place of ones the candidate couldn't answer, per interview
-const REQ_LEADS = [(r) => `I'd also like to hear about ${r}. `, (r) => `Let's talk about ${r}. `, (r) => `Next, ${r}. `];
+// (not naming the requirement: its wording is the job post's, "I'd also like to hear about Strong programming skills")
+const REQ_LEADS = [() => "Next question. ", () => "Let's switch to something different. ", () => "Okay, moving on. "];
 
 // "Follow the job requirements" on: after each question (and its follow-ups) the interviewer asks the server what
 // to ask next. The server checks the coverage tracker: an untested must-have requirement first (a prepared
 // question that tests it, or a new one written for it), otherwise the next prepared question.
 async function coveredRun(queue) {
   const asked = [];
-  let replaced = 0, replacing = false;
+  let replacing = false;
   for (let i = 0; i < cfg().count && !S.stop; i++) {
     let next = { question: queue[0] };                 // the first question: nothing answered yet, use the plan
     if (i || replacing) {
@@ -227,7 +240,7 @@ async function coveredRun(queue) {
     replacing = false;
     const out = await askThread(next.question, lead, 0);
     load().catch(() => {});                            // refresh the question list + coverage line
-    if (out === "unanswered" && replaced < MAX_REPLACED && !S.stop) { replaced++; replacing = true; i--; }   // another in its place
+    replacing = out === "unanswered";                  // (the next one is "a different one"; it still counts: no extras)
   }
 }
 
@@ -246,7 +259,7 @@ async function anotherQuestion(asked) {
 
 function beginRun(single) {
   saveSettings();
-  Object.assign(S, { running: true, stop: false, answered: 0, n: 0, single });
+  Object.assign(S, { running: true, stop: false, answered: 0, n: 0, qNo: 0, single });
   $("#settings").open = false;
   show(["startBtn"], false); show(["endBtn"], true); $("#startBtn").disabled = false;
   $("#endBtn").textContent = single ? "Stop" : "End interview";
@@ -271,9 +284,20 @@ export async function practiseOne(id, n) {
 }
 
 // Sends one answer for grading. -> the server's {answer, typed, evaluation, attempt}
+// A short remark while the answer is still being recorded: judged only (nothing stored). -> {turn, said} or null
+function peekRemark(stored, blob, offset) {
+  const fd = new FormData();
+  fd.append("question_id", stored.id); fd.append("partial", "1"); fd.append("peek", "1");
+  fd.append("offset", offset ?? clock());
+  fd.append("audio", blob, "answer.webm");
+  const vp = voiceParams();
+  if (vp) fd.append("voice", JSON.stringify(vp));
+  return api(`/api/mock/${SID}/answer`, { method: "POST", body: fd });
+}
+
 function submitAnswer(stored, r, partial = false, depth = 0) {
   const fd = new FormData();
-  if (r.spoke) fd.append("audio", r.blob, "answer.webm");
+  if (r.spoke || (!r.typed && r.blob?.size)) fd.append("audio", r.blob, "answer.webm");   // (meter missed a quiet voice: still sent)
   if (r.typed && !partial) fd.append("typed", r.typed);   // code in progress stays in the box until Done
   if (partial) fd.append("partial", "1");
   fd.append("question_id", stored.id); fd.append("offset", r.offset);
@@ -283,19 +307,26 @@ function submitAnswer(stored, r, partial = false, depth = 0) {
   const vp = voiceParams();                              // the server starts the reply's / follow-up's voice
   if (vp) fd.append("voice", JSON.stringify(vp));        // as soon as it's written
   if (depth < cfg().follow) fd.append("follow_ok", "1");
+  // a screening (feedback comes at the end): the reply comes as soon as the answer is heard, graded afterwards
+  if (CANDIDATE && !partial) fd.append("fast", "1");
+  if (!S.single) fd.append("plan", JSON.stringify({ n: S.n, of: cfg().count, coding: !!cfg().coding, now_coding: !!stored.coding }));
   return api(`/api/mock/${SID}/answer`, { method: "POST", body: fd }).then((res) => {
     if (CANDIDATE && res?.evaluation) resetAnswerSignals();   // graded: the next answer starts afresh
     return res;
   });
 }
 
-// 3D: a thumbs-up for a strong answer, a thoughtful look for a weak one, then back to normal.
-function reactTo(ev) {
+// 3D: the interviewer's reaction to an answer. The model that heard it picks one (res.emote: nod, smile, thinking,
+// thumbup...); a screening never shows one that gives the grade away (avatar_th.js emote). With none picked: in
+// practice, a thumbs-up for a strong answer; in a screening, nothing.
+function reactTo(ev, emote) {
+  if (emote && av.emote) { av.emote(emote, { screening: CANDIDATE }); return; }
   if (!av.react) return;
   if (CANDIDATE) return;                // a screening: no thumbs-up or mood that gives the grade away
   av.react(ev.score >= 4 ? { mood: "happy", gesture: pick(["thumbup", "ok"]) } : ev.score <= 2 ? { mood: "neutral" } : { mood: "happy" });
   av.calm(5000);
 }
+const emoteFor = (t) => t?.emote && av.emote?.(t.emote, { screening: CANDIDATE });   // a reply's reaction, as it's said
 
 // Asks one question, takes answers (retries included), then any follow-ups, recursively.
 // The check question: when an answer looks pasted in or read out, the server sends one question about what they
@@ -314,7 +345,26 @@ const noPaste = (e) => {
 document.addEventListener("paste", noPaste, true);
 document.addEventListener("drop", noPaste, true);
 
+// Moved on without an answer that reached the server (the Skip button, silence after the nudges, "skip" said while
+// coding): recorded as skipped, so the report and the scorecard know (a skipped coding problem showed no grade at
+// all, and the notes guessed they had started coding). Whatever was typed so far goes with it. Never blocks.
+function noteSkip(stored, how) {
+  S.lastSkipped = true;
+  if (!stored?.id) return;
+  api(`/api/mock/${SID}/skipped`, { json: { question_id: stored.id, how, t: clock(), typed: $("#typed").value || "" } })
+    .catch((e) => console.warn("skip not recorded:", e.message));
+}
+
+// An earlier answer that sounded read out once Gemini listened to it (after the reply): its check question now,
+// before the next main question or the wrap-up.
+async function lateCheck() {
+  if (!CANDIDATE || S.stop) return;
+  const r = await api(`/api/mock/${SID}/late_check`, { json: { voice: voiceParams() ? JSON.stringify(voiceParams()) : "" } }).catch(() => null);
+  if (r?.check?.question) await askCheck({ id: r.question_id }, r.check, 0);
+}
+
 async function askThread(q, lead, depth, check = false) {
+  if (!depth && !check) await lateCheck();
   const local = q.spoken || q.question;            // coding problems have a short spoken intro; full text is on screen
   let stored;
   try {   // (a candidate's page doesn't have the text of a question until it's asked: the server adds the lead then)
@@ -324,22 +374,39 @@ async function askThread(q, lead, depth, check = false) {
                                                                 ...(check ? { check: true } : {}) } });
   } catch (e) { toast("⚠ " + e.message, 8000); return; }
   const spoken = lead + (stored.spoken || stored.question);
+  S.qNo++;                                          // (as the report numbers them: follow-ups and checks too)
   if (check) $("#typed").value = "";                // a check: a fresh answer (a coding problem stays on screen)
   else if (!depth) { S.n++; $("#typed").value = ""; showProblem(stored.coding ? stored : null); }  // follow-ups keep code + problem
-  await say(spoken);
+  await ask(spoken);
+  S.lastSkipped = false;
   let ev = null, errors = 0, nudges = 0, patient = false, fuLead, chk = null;
   while (!S.stop) {
-    const r = await listen(problemShown(), { patient });  // coding problem (or its follow-up) on screen
+    let peeked = null;                                  // a short question to her, seen while still listening
+    const onPeek = async (blob, offset, spokeSince) => {
+      const res = await peekRemark(stored, blob, offset).catch(() => null);
+      const t = res?.turn;
+      if (!t || !PROBE_REPLY.has(t.kind) || !t.reply || spokeSince() || !S.finish) return;   // the start of an answer
+      peeked = t; S.finish("peeked");
+      api(`/api/mock/${SID}/turn_note`, { json: { question_id: stored.id, kind: t.kind, said: res.said, reply: t.reply,
+                                                  t: offset + 0.1 } }).catch(() => {});
+    };
+    const r = await listen(problemShown(), { patient, onPeek: problemShown() ? null : onPeek });  // coding problem (or its follow-up) on screen
+    if (r.kind === "peeked" && peeked) {                // "which vectorization?": answered now, then listening again
+      emoteFor(peeked);
+      if (peeked.kind === "repeat") await ask(stored.spoken || stored.question); else await ask(peeked.reply);
+      patient = false; continue;
+    }
     patient = false;
     if (r.kind === "end") return;
-    if (r.kind === "repeat") { await say(stored.spoken || stored.question); continue; }
-    if (r.kind === "skip") return "unanswered";
+    if (r.kind === "repeat") { await ask(stored.spoken || stored.question); continue; }
+    if (r.kind === "skip") { noteSkip(stored, "button"); return "unanswered"; }
     if (r.kind === "silent") {                          // nothing said for a while: check in, like a person would
       if (++nudges <= 2) {
-        await say(nudges === 1 ? "Take your time. Would you like me to repeat the question?"
+        await ask(nudges === 1 ? "Take your time. Would you like me to repeat the question?"
                                : "No rush. Whenever you're ready. Or say skip, and we'll move on.");
         patient = true; continue;
       }
+      noteSkip(stored, "silent");
       await say("Let's move on to the next one."); return "unanswered";
     }
     if (r.kind === "probe") {                           // coding: a short remark mid-problem, checked on its own
@@ -347,18 +414,21 @@ async function askThread(q, lead, depth, check = false) {
       setStatus("…");
       try { res = await submitAnswer(stored, r, true); } catch (e) { toast("⚠ " + e.message, 6000); }
       const t = res?.turn;
-      if (t?.kind === "skip") { await say(t.reply || "Sure, let's move on."); return; }
+      emoteFor(t);
+      if (t?.kind === "skip") { noteSkip(stored, "said"); await say(t.reply || "Sure, let's move on."); return "unanswered"; }
       // only a real request gets a reply (a question about the problem, "repeat that", "I don't know", a meta
       // question). Thinking aloud, mumbling, keyboard noise heard as words: no reply, they keep coding undisturbed
       if (t && PROBE_REPLY.has(t.kind) && t.reply) await say(t.reply);
       continue;                                         // thinking aloud is kept for grading; keep listening
     }
-    if (!r.spoke && !r.typed) { toast("No answer heard or typed. Moving on."); return; }
+    // (Done pressed but the level meter never counted speech: a quiet voice or a headset mic can stay under its
+    // threshold. The recording is sent anyway; if there really are no words, the server says so and they're asked
+    // again. Never thrown away and moved on from.)
 
     av.setState("thinking"); setStatus("Thinking about your answer…"); caption("");
     let res;
-    // a short "Mm-hm." if the reply takes a moment, so the silence doesn't feel like lag (made at the start)
-    const holding = holdOn(HOLD_ANSWER, [5000, 20000]);   // still waiting: say so, don't go silent
+    // a short line if the reply takes a moment, so the silence doesn't feel like lag (made at the start)
+    const holding = holdAnswer();                     // "Okay." while it's heard; longer lines only if it's slow
     try {
       // Gemini busy (503): the answer is kept and sent again after a pause, rather than asking for it again
       for (let busy = 0; ; busy++) {
@@ -379,18 +449,20 @@ async function askThread(q, lead, depth, check = false) {
       await holding();
       toast("⚠ " + e.message, 9000);
       if (++errors >= 2 || S.stop) { av.setState("idle"); return; }
-      await say("Sorry, something went wrong on my side. Could you give that answer one more time?");
+      await ask("Sorry, something went wrong on my side. Could you give that answer one more time?");
       continue;
     }
     await holding();
     if (!res.evaluation) {
       const t = res.turn;                               // not an answer: reply, then keep listening (turn step)
       if (t?.clear_typed) { $("#typed").value = ""; }   // "repeat that" typed in the box isn't part of the answer
-      if (t?.kind === "skip") { await say(t.reply || "Sure, let's move on."); return "unanswered"; }
-      if (t?.kind === "repeat") { await say(t.reply || stored.spoken || stored.question); continue; }
-      if (t?.kind === "think") { await say(t.reply || "Sure, take your time."); patient = true; continue; }
-      if (t?.kind === "unfinished") { await say(t.reply || "Mm-hm, go on."); patient = true; continue; }   // cut off mid-thought
-      await say(t?.reply || "Sorry, I didn't catch that. Could you say it again?");
+      emoteFor(t);
+      // (withdrawn: the question repeated an earlier one, as they said; not their skip)
+      if (t?.kind === "skip") { S.lastSkipped = !t.withdrawn; await say(t.reply || "Sure, let's move on."); return "unanswered"; }
+      if (t?.kind === "repeat") { await ask(t.reply || stored.spoken || stored.question); continue; }
+      if (t?.kind === "think") { await ask(t.reply || "Sure, take your time."); patient = true; continue; }
+      if (t?.kind === "unfinished") { await ask(t.reply || "Please go on."); patient = true; continue; }   // cut off mid-thought
+      await ask(t?.reply || "Sorry, I didn't catch that. Could you say it again?");
       continue;
     }
     if (res.deferred) {                                 // Gemini busy: kept and graded in the background; go on
@@ -402,19 +474,23 @@ async function askThread(q, lead, depth, check = false) {
     showFeedback(stored, res, depth);
     if (res.turn?.kind === "skip") {                   // skipped: recorded as not answered; no follow-ups or retries
       if (res.turn.clear_typed) $("#typed").value = "";
+      emoteFor({ emote: res.emote });
+      S.lastSkipped = true;
       await say(res.turn.reply || "Sure, let's move on.");
       return "unanswered";
     }
-    reactTo(ev);
+    reactTo(ev, res.emote);
     if (S.stop) return;
+    if (res.aside) await ask(res.aside);             // they asked her something along the way: answered first
     if (cfg().feedback === "each") {
       av.setState("idle"); setStatus("Read the feedback, then continue.");
       const c = await choose();
       if (c === "end") return;
-      if (c === "retry") { await say(pick(["Sure, take another go.", "Of course. Go ahead whenever you're ready."])); continue; }  // typed text stays, to fix
+      if (c === "retry") { await ask(pick(["Sure, take another go.", "Of course. Go ahead whenever you're ready."])); continue; }  // typed text stays, to fix
     }
     break;
   }
+  $("#typed").value = "";                              // what was typed went in with that answer: not into the next one
   if (stored.coding && !depth) {                       // the solution is in: the problem and the code leave the screen,
     showProblem(null); $("#typed").value = "";         // the interviewer is full size again, and the follow-ups are a
   }                                                    // conversation (a pause ends an answer, as with any question)
@@ -435,6 +511,37 @@ async function wrapUp() {
   }
 }
 
+// "Do you have any questions for me?": like a real interview's last few minutes. Up to 3 questions, answered from
+// the job description and company information (the server: /their_question); in the transcript, not graded.
+const THEIRS_ASK = "Before we finish, do you have any questions for me about the role or the company?";
+async function theirQuestions() {
+  showProblem(null);
+  const since = clock();
+  await say(THEIRS_ASK, { interruptible: true });
+  for (let n = 0; n < 3 && !S.stop; n++) {
+    const r = await listen(false);
+    if (["end", "skip"].includes(r.kind)) break;
+    if (r.kind === "silent") { if (n) break; await say("No worries if not.", { interruptible: true }); break; }
+    av.setState("thinking"); setStatus("…"); caption("");
+    const holding = holdOn(["One moment."], [7000]);   // (no "good question" line: it was said to "No, I am good" too)
+    let res = null;
+    try {
+      const f = new FormData();
+      if (r.blob?.size) f.append("audio", r.blob, "q.webm");
+      if (r.typed) f.append("typed", r.typed);
+      f.append("n", n); f.append("offset", r.offset ?? clock()); f.append("since", since);
+      f.append("interviewer", interviewerName() || "Emma");
+      res = await api(`/api/mock/${SID}/their_question`, { method: "POST", body: f });
+    } catch (e) { console.warn("their question:", e.message); }
+    await holding();
+    $("#typed").value = "";
+    if (!res) break;
+    if (res.reply) await say(res.reply, { interruptible: !res.done });
+    if (res.done) break;
+  }
+  show(["doneBtn", "repeatBtn", "skipBtn"], false);
+}
+
 async function wrapUpInner() {
   show(["doneBtn", "repeatBtn", "skipBtn", "nextRow"], false);
   showProblem(null);                                   // the coding problem is over: off the screen, interviewer full size
@@ -446,10 +553,14 @@ async function wrapUpInner() {
     setStatus("Interview ended. No answers were given, so there's no scorecard this time.");
     return reset();
   }
+  const ended = S.stop;                                // (End interview pressed: no "any questions?")
   S.stop = false;
   if (CANDIDATE) await stopCandidateChecks();          // the checks cover the questions, not the wrap-up
-  await say(pick(["That's all my questions. Thank you, that was great. Give me a moment to put your feedback together.",
-                  "Okay, let's wrap up there. Thanks for your time. I'll put your feedback together now."]));
+  if (!ended && cfg().theirQuestions !== false) await theirQuestions();
+  // ("that was great" right after they skipped the last one sounded off)
+  await say(S.lastSkipped ? "Okay, let's wrap up there. Thanks for your time. I'll put your feedback together now."
+            : pick(["That's all my questions. Thank you, that was great. Give me a moment to put your feedback together.",
+                    "Okay, let's wrap up there. Thanks for your time. I'll put your feedback together now."]));
   av.setState("thinking"); setStatus("Writing your scorecard…"); caption("");
   try {
     const card = await scorecardWhenReady();             // scores this round

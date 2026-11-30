@@ -7,15 +7,20 @@ from .schemas import COVERAGE, NOTES, REQUIREMENTS, SCORECARD, SCORECARD_SKILLS,
 
 
 # ---------------------------------------------------------------- 5. notes
-def update_notes(session, previous_notes, new_transcript):
+def update_notes(session, previous_notes, new_transcript, grades=""):
     prompt = (
         f"{context(session)}\n"
+        + (f"GRADES OF THE ANSWERS SO FAR (each graded on its own):\n{grades}\n\n" if grades else "")
+        + 
         f"EXISTING NOTES (JSON):\n{json.dumps(previous_notes or {}, ensure_ascii=False)}\n\n"
         f"NEW TRANSCRIPT SINCE LAST UPDATE:\n{new_transcript}\n\n"
         "Update the interviewer's running notes. Keep everything still relevant from the existing notes, merge "
         "the new material in, and keep it concise (bullet-length strings). 'answers' = one entry per topic the "
         "candidate answered. 'claims_to_verify' = specific claims worth checking with references or follow-ups. "
         "'open_threads' = things the interviewer should come back to."
+        + (" Each 'answers' entry's quality must agree with the grade of the question(s) it covers (2/5 or less "
+           "is weak, 3 adequate, 4-5 strong; a topic over a question and its follow-ups goes by the main question's "
+           "grade), and code that the grades say would not run is never \"strong\"." if grades else "")
     )
     return call(prompt, NOTES)
 
@@ -30,6 +35,24 @@ def extract_skills(session, transcript):
         "requirements are matched and which are missing/unverified."
     )
     return call(prompt, SKILLS)
+
+
+FAIR_READ = (
+    "- The interviewer is an AI and can slip: answering a clarifying question with a question back, saying \"go on\" "
+    "after a complete answer, asking again what was already answered, or asking the same question twice. When the "
+    "candidate points that out (\"I already answered this\", \"wasn't this the first question?\"), they're right: "
+    "don't call it hostile, combative, evasive or a refusal, and don't hold the extra askings against them. Judge "
+    "their tone only where it's unprovoked.\n"
+    "- Asking what the question or a term in it means (\"what do you mean by stop words?\", \"I don't understand the "
+    "question\") is a normal clarifying question, not deflecting or poor engagement: don't list it as a weakness. "
+    "What counts is what they said once it was explained. If the interviewer answered their question with a question "
+    "back, that's the interviewer's slip.\n"
+    "- Only state what the transcript, the grades or the other evidence show. Don't add details, numbers, tools or "
+    "events that aren't there (no \"initiated coding\" for a problem they skipped).\n"
+    "- Typed code: when a grade says the code as typed would not run (code_problems), don't call it clean, correct, "
+    "working or successful, and don't rate the language skill high on it: say what the approach got right and "
+    "that it had bugs that would stop it running (name them briefly).\n"
+)
 
 
 EVIDENCE_USE = (
@@ -48,6 +71,7 @@ EVIDENCE_USE = (
     "leaving the page or pasting matter more. Never mention the integrity checks in feedback_for_candidate or "
     "suggested_next_steps (the candidate sees those).\n"
     "- Delivery: use it for communication only.\n"
+    + FAIR_READ
 )
 
 
@@ -65,7 +89,8 @@ def evaluate(session, transcript, notes, skills, practice=False, with_skills=Fal
         + (rubric or "Competencies should be the 4-7 most important ones for this JD "
            "(e.g. core technical skill, problem solving, system design, communication, ownership, role-specific). ")
         + "Every score needs concrete evidence (quote or paraphrase what was said). Weaknesses must be specific and "
-        "fair. feedback_for_candidate is a kind, constructive paragraph that could be shared with them. "
+        "fair. feedback_for_candidate is a kind, constructive paragraph that could be shared with them "
+        "(quote or describe what they said; never transcript line numbers or ids, which mean nothing to them). "
         "If the transcript is too short to judge, use recommendation 'Insufficient Evidence' and low confidence."
         + EVIDENCE_RULE + " progress = if EARLIER INTERVIEWS are given, how this one compares: what improved, what didn't, what is still open from before, in 2-3 sentences; otherwise an empty string." + (PRACTICE_SCORECARD_NOTE if practice else "")
         + ("\nAlso fill skills_report: list the candidate's relevant skills. source = where the evidence comes from. "
@@ -102,7 +127,7 @@ def coverage(session, requirements, questions, transcript):
         "Return one item per requirement, in the same order and with the same requirement text. status: tested = "
         "the candidate was asked about it and answered with substance; mentioned = it only came up in passing or as "
         "an unverified claim (including on the resume); not_tested = nothing yet. score 0-5 = how well they showed "
-        "it (0 when not tested). evidence = one sentence on what they said. question_ids = ids of the questions "
+        "it (0 when not tested). evidence = one sentence on what they said ABOUT THAT REQUIREMENT: their technical work, not their tone or manners (rudeness or annoyance is no evidence of, say, problem-solving; a requirement nothing on-topic was said about is not_tested, score 0). The evidence is what the score rests on, so the two agree: a low score names what was missing or wrong, not only what went right (\"2: suggested a set for duplicates, but couldn't explain scaling\"). question_ids = ids of the questions "
         "(asked or not yet asked) that test it or would test it. suggested_question = one question to ask now that would test it (or test it properly if "
         "only mentioned / weak), built from this candidate's resume and answers; empty only if it is well tested. "
         "suggested_model_answer / suggested_key_points = what a strong answer to it says (3-6 sentences / 3-5 points)."
@@ -129,5 +154,6 @@ def summarize(session, questions, transcript, notes, scorecard):
         "or unverified. recommendation + rationale (agree with the scorecard if there is one, or say why not). "
         "next_round_focus = what the next interviewer should dig into. Base everything on the transcript."
         + " progress = if EARLIER INTERVIEWS are given, how this one compares: what improved, what didn't, what is still open from before, in 2-3 sentences; otherwise an empty string." + EVIDENCE_RULE
+        + "\n" + FAIR_READ
     )
     return call(prompt, SUMMARY)

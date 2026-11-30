@@ -1,6 +1,8 @@
 """The candidate's side (services/access.py): an interview link -> their details and resume -> the interview with
 the virtual interviewer -> their results (scores, strengths, what to improve, overall feedback; nothing else)."""
 import re
+import threading
+import time
 
 from flask import Blueprint, abort, g, make_response, redirect, render_template, request
 
@@ -13,6 +15,11 @@ bp = Blueprint("candidate", __name__)
 
 FORCED = {"sListen": "mic", "sFeedback": "end", "sFocus": "", "sOutput": ""}   # not up to a link
 DEFAULTS = {"sSilence": "8"}                      # for links made before the link form had it
+
+
+DOUBLE_SUBMIT_S = 30
+_start_lock = threading.Lock()
+_just_started = {}     # (link id, name, email) -> (when, interview id, cookie): a second submit within 30 s reuses it
 
 
 def _cookie(resp, token):
@@ -40,7 +47,14 @@ def link(token):
     if error:
         return render_template("candidate_start.html", link=lk, accept=config.UPLOAD_ACCEPT, error=error, form=f), 400
     filename, text = resumes[0]
-    sid, cand = access.start_candidate(lk, name or guess_name(filename, text), email, filename, text)
+    key = (lk["id"], name.lower(), email.lower())
+    with _start_lock:
+        again = _just_started.get(key)
+        if again and time.time() - again[0] < DOUBLE_SUBMIT_S and not db.get_segments(again[1]):
+            # the form sent twice (a double click), and that interview hasn't begun: the same interview
+            return _cookie(redirect(f"/interview/{again[1]}"), again[2])
+        sid, cand = access.start_candidate(lk, name or guess_name(filename, text), email, filename, text)
+        _just_started[key] = (time.time(), sid, cand)
     fixed = roles.apply(sid, lk)                     # the role template's rubric and must-ask questions, if any
     more = int((lk.get("settings") or {}).get("sCount") or 8) - fixed
     if more > 0:

@@ -43,6 +43,8 @@ def requirement_question(item):
 
 
 SAME_QUESTION = 0.8      # similarity at which two questions count as the same one
+# a question that asks them to write code (spoken questions skip these when there's a coding problem)
+WRITE_CODE = re.compile(r"\b(write|implement|code up)\b.{0,60}\b(function|code|class|script|program|method)\b", re.I)
 
 
 def _norm(t):
@@ -64,17 +66,29 @@ def pick_next(questions, items, asked_this_run):
 
     done = [q.get("question") or "" for q in questions if q.get("asked") or q["id"] in asked_this_run]
 
-    def repeat(text):                  # (nearly) the same as a question already asked: never ask it again
-        t = _norm(text)
-        return bool(t) and any(difflib.SequenceMatcher(None, t, _norm(d)).ratio() > SAME_QUESTION for d in done)
+    # what was asked and said: the questions, and the clarifications given on them ("walk me through the architecture")
+    done += [t.get("reply") or "" for q in questions if q.get("asked") or q["id"] in asked_this_run
+             for t in q.get("turns") or [] if t.get("reply")]
+
+    def repeat(text):                  # the same question, or the same project or topic, as one already asked
+        from .prepare import same_topic   # (a new "architecture of the RAG system at Bluescarf" question after
+        t = _norm(text)                   #  "walk me through the RAG system at Bluescarf" was asked twice)
+        return bool(t) and any(difflib.SequenceMatcher(None, t, _norm(d)).ratio() > SAME_QUESTION or same_topic(text, d)
+                               for d in done if d)
 
     planned = [q for q in planned if not repeat(q.get("question"))]
+    # with a coding problem in this interview, no spoken "write a function" question as well (it came right before
+    # the coding problem: "will this count as the coding problem?")
+    has_coding = any(q.get("coding") for q in questions)
+    def codey(text):
+        return has_coding and bool(WRITE_CODE.search(text or ""))
+    planned = [q for q in planned if not codey(q.get("question"))]
 
     def chase(item):
         match = [q for q in planned if q["id"] in (item.get("question_ids") or [])]
         if match:
             return "existing", match[0], item
-        if item.get("suggested_question") and not repeat(item["suggested_question"]):
+        if item.get("suggested_question") and not repeat(item["suggested_question"]) and not codey(item["suggested_question"]):
             return "new", requirement_question(item), item
         return None
 
@@ -96,15 +110,22 @@ WORDS_PER_S = 2.5       # (Gemini gives when each piece starts, not when it ends
 
 
 def join_rows(rows):
-    """Gemini cuts an answer into short pieces; the transcript keeps them as one line unless there was a real pause
-    (PAUSE_SPLIT or more) between them."""
+    """Gemini and Whisper cut an answer into pieces (Whisper at its 30-second windows, mid-sentence: "...supporting
+    conversation history" / "tree, and perception..."); the transcript keeps them as one line unless there was a
+    real pause (PAUSE_SPLIT or more) between them AND the line before ended a sentence. t_end (Whisper's) is used
+    when given, else the end is estimated from the words; it isn't kept."""
     out = []
     for r in rows:
         p = out[-1] if out else None
-        if p and r["t_start"] - (p["t_start"] + len(p["text"].split()) / WORDS_PER_S) < PAUSE_SPLIT:
-            p["text"] = p["text"].rstrip() + " " + r["text"].lstrip()
-        else:
-            out.append(dict(r))
+        if p:
+            end = p.get("t_end") or (p["t_start"] + len(p["text"].split()) / WORDS_PER_S)
+            if r["t_start"] - end < PAUSE_SPLIT or not re.search(r"[.?!…][\"')\]]*\s*$", p["text"]):
+                p["text"] = p["text"].rstrip() + " " + r["text"].lstrip()
+                p["t_end"] = r.get("t_end")
+                continue
+        out.append(dict(r))
+    for r in out:
+        r.pop("t_end", None)
     return out
 
 

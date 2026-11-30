@@ -13,8 +13,8 @@ from .audio import transcribe_prompt
 from . import groq
 from .audio import whisper
 from .client import SYSTEM, call, ctx_chars
-from .questions import TURN_RULES, answer_prompt
-from .schemas import ANSWER_EVAL_PRACTICE, HEARD, HEARD_INTEGRITY, TURN_KINDS
+from .questions import TURN_RULES, answer_prompt, thread_text
+from .schemas import ANSWER_EVAL_PRACTICE, EMOTES, HEARD, HEARD_INTEGRITY, TURN_KINDS
 
 CLIP_EVIDENCE = (" evidence_ids = the numbers of THIS clip's segments (1 = the clip's first segment) that a "
                  "judgement rests on, at most 6, most important first; [] if none. Don't use any other numbers.")
@@ -28,7 +28,11 @@ AI_LIKE_RULE = (
     "covered, in order, neatly enumerated, textbook definitions, written-style sentences with no hesitations); "
     "buzzword lists with no link to their own work; it follows the AI-written model answer below in its points, "
     "order or phrasing much more closely than someone answering from memory would; polished prose or code pasted "
-    "into the answer box. NOT signs: a vague, generic, short or shallow answer (that's a weak answer: grade it down, "
+    "into the answer box; \"let me think\" followed at once by a fluent, complete list with no actual thinking; "
+    "definitions worded like documentation (\"X is a Y that...\"); echoing the question back as a heading before "
+    "answering (\"What is X? X is...\"), as AI answers do; several precise technical steps or terms in a row (library "
+    "names, preprocessing steps) recited in one breath. Speech recognition garbles terms (\"curing\" for querying, "
+    "\"dotonized\" for tokenized): judge what they meant. NOT signs: a vague, generic, short or shallow answer (that's a weak answer: grade it down, "
     "but it isn't AI-written); casual phrasing, fillers, self-corrections, wrong or misheard terms, mistakes; \"we "
     "did X\" without detail. Calibrate: under 30 for normal spoken answers, weak or vague ones included; 40-60 for "
     "one or two real signs; 70+ only for several clear signs; 85+ when it closely matches the model answer or reads "
@@ -81,20 +85,28 @@ def _model_answer(q):
 
 
 def _browser(browser):
-    return (f"\nWHAT THEIR BROWSER SHOWED during this question: {browser}. Take it into account for ai_like: text pasted "
-            "into the answer box, especially after copying the question and leaving the page, very likely came from "
-            "somewhere else (an AI, notes), so rate ai_like high and name it in the note." if browser else "")
+    return (f"\nWHAT THEIR BROWSER AND CAMERA SHOWED during this question: {browser}. Take it into account for ai_like "
+            "(and reading): text pasted into the answer box, especially after copying the question and leaving the "
+            "page, very likely came from somewhere else (an AI, notes): with any of the real signs, rate ai_like 60 or "
+            "more and name it in the note. Looking again and again at one spot is WEAK on its own: many people look to "
+            "the same side whenever they think. It only counts together with an answer that is itself fluent, complete "
+            "and polished (few fillers, no false starts, textbook wording); with a hesitant, filler-heavy, short or "
+            "vague answer it means nothing, so don't raise ai_like or reading for it." if browser else "")
 
 
-def _steps(session, q, earlier, typed, thread, grade, clip):
+def _steps(session, q, earlier, typed, thread, grade, clip, quick=False):
     """STEP 2 (what kind of reply) and STEP 3 (the grade), shared by both ways of hearing an answer."""
     earlier = re.sub(r"\[#\d+ [\d:]+\]\s*", "", earlier or "")       # their ids would clash with the clip's numbers
     if typed:
         judge = "They also typed something into the answer box, so this reply is an answer: kind = answer."
     else:
         judge = (TURN_RULES + "\nIf they already said they don't know earlier on this question, or there have been 4 or "
-                 "more exchanges already, use kind = answer and grade what there is.")
-    if not grade:
+                 "more exchanges already, use kind = answer and grade what there is." + ASIDE_RULE)
+    if grade and quick:
+        task = QUICK_TASK + (f"\nKEY POINTS of a strong answer: {'; '.join(q.get('key_points') or [])[:600]}"
+                             if q.get("key_points") else "") \
+               + (f"\nEARLIER IN THIS LINE OF QUESTIONING:\n{thread_text(thread)[:1500]}" if thread else "")
+    elif not grade:
         task = ("This is a remark made in the middle of a coding problem; the solution isn't finished. Do NOT grade: leave "
                 "evaluation out. If it's them thinking aloud about the solution, kind = answer with an empty reply.")
     else:
@@ -107,7 +119,7 @@ def _steps(session, q, earlier, typed, thread, grade, clip):
     return (f"\n\nSTEP 2, WHAT KIND OF REPLY IS IT? The question was: {q.get('spoken') or q.get('question')}\n"
             + (f"ALREADY SAID ON THIS QUESTION:\n{earlier}\n" if earlier else "")
             + (f"TYPED INTO THE ANSWER BOX:\n{typed}\n" if typed else "")
-            + judge
+            + judge + EMOTE_RULE
             + "\n\nSTEP 3.\n" + task)
 
 
@@ -116,9 +128,51 @@ TEXT_READING_CAP = 35      # (below the flag and check-question thresholds)
 TEXT_INTEGRITY = {"type": "object", "properties": {k: HEARD_INTEGRITY["properties"][k] for k in ("reading", "ai_like", "note")},
                   "required": ["reading", "ai_like", "note"]}
 HEARD_TEXT = {"type": "object",
-              "properties": {"kind": {"type": "string", "enum": TURN_KINDS}, "reply": {"type": "string"},
+              "properties": {"kind": {"type": "string", "enum": TURN_KINDS}, "reply": {"type": "string"}, "aside": {"type": "string"},
+                             "emote": {"type": "string", "enum": EMOTES},
                              "evaluation": ANSWER_EVAL_PRACTICE, "integrity": TEXT_INTEGRITY},
               "required": ["kind", "reply", "integrity"]}
+
+# A question to the interviewer inside an answer ("...can you explain what you mean by that? Okay, so I built...")
+# got no reply: she only answers after they stop. aside = her one-line reply to it, said before what comes next.
+ASIDE_RULE = (
+    "\naside: only when kind is answer and somewhere in it they asked YOU, the interviewer, something that is still "
+    "unanswered at the end (\"can you explain what you mean by X?\", \"is it okay if I use a library?\", \"should I "
+    "include the tests?\"): aside = a short spoken reply to it, one sentence. Not for questions they ask themselves "
+    "(\"what's it called?\", \"how did we do that?\"), rhetorical ones, or ones they then answer themselves, nor for "
+    "repeating your question back while thinking. Otherwise aside = \"\"."
+)
+
+
+# The faster reply (live interviews): the turn, and for an answer only what's needed to go on (did they answer it,
+# and a follow-up). The full grade is written after the reply, in the background (services/later.py).
+QUICK = {"type": "object", "properties": {
+    "status": {"type": "string", "enum": ["answered", "partially_answered", "not_answered"]},
+    "followup": {"type": "string"}}, "required": ["status", "followup"]}
+HEARD_QUICK = {"type": "object",
+               "properties": {"kind": {"type": "string", "enum": TURN_KINDS}, "reply": {"type": "string"}, "aside": {"type": "string"},
+                              "emote": {"type": "string", "enum": EMOTES}, "quick": QUICK, "integrity": TEXT_INTEGRITY},
+               "required": ["kind", "reply", "integrity"]}
+QUICK_TASK = (
+    "Don't grade the answer: a full grade is written separately. If kind is answer or skip, fill quick: status = "
+    "answered, partially_answered, or not_answered (nothing about the question; skip is always not_answered). "
+    "followup = one question to ask next, built from what they actually said in this answer; for a technical answer "
+    "a what-if (change one thing in what they said and ask what happens) or a break-and-fix (a failure in their "
+    "design or code: how would you find and fix it?). Target the most important thing that is missing, wrong or "
+    "untested; don't repeat anything from earlier in the line of questioning; one spoken sentence; empty string if "
+    "the topic is done or they didn't answer. For any other kind, leave quick out."
+)
+
+# The interviewer's body language: the 3D avatar acts it out as it replies (or, for an answer, as it takes it in).
+EMOTE_RULE = (
+    "\n\nALSO, emote = the interviewer's visible reaction, as a warm, professional human interviewer on a video call "
+    "would react to this reply. One of: none; nod (heard you, understood, go on: the most common); smile (a friendly or "
+    "light moment, a greeting, thanks, they relaxed or joked); thinking (a hard or unusual point you are weighing); "
+    "thumbup or ok (a clearly strong, correct answer; only those); index (you are about to make or ask a precise point); "
+    "shrug (\"no problem\", \"it happens\", when they don't know or ask to skip, to put them at ease); handup (hello or "
+    "goodbye). Keep it natural: none or nod for most replies, the bigger ones now and then, never mocking, impatient "
+    "or negative."
+)
 
 TEXT_INTEGRITY_STEP = (
     "STEP 4, INTEGRITY SIGNALS from the transcript (another check listens to the audio later). Score each 0-100 = how "
@@ -134,7 +188,7 @@ TEXT_INTEGRITY_STEP = (
 
 
 def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=None, grade=True, latency=None,
-              browser=""):
+              browser="", quick=False):
     """Same arguments and result as hear_and_grade, plus later=True: integrity has reading and ai_like from the text;
     other_voice and typing are 0 until listen_integrity has heard the clip. None if Whisper heard nothing (the caller
     then asks Gemini, which hears quiet speech better). Raises on a Groq failure (the caller falls back to Gemini)."""
@@ -142,13 +196,13 @@ def hear_fast(session, q, audio, mime, recent="", earlier="", typed="", thread=N
     if not segs:
         return None
     with ctx_chars(config.GROQ_HEAR_CTX_CHARS):           # (long rules: less of the resume and JD, to fit Groq's limit)
-        prompt = _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, browser)
-    out = groq.chat_json(SYSTEM, prompt, HEARD_TEXT, label="hear")
+        prompt = _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, browser, quick and grade)
+    out = groq.chat_json(SYSTEM, prompt, HEARD_QUICK if quick and grade else HEARD_TEXT, label="hear")
     out["segments"] = segs
     return _finish_fast(out)
 
 
-def _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, browser):
+def _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, browser, quick=False):
     clip = "\n".join(f"{i}. ({s['start_sec']:.1f}-{s.get('end_sec', s['start_sec']):.1f} s) {s['text']}"
                      for i, s in enumerate(segs, 1))
     gaps = [round(b["start_sec"] - a.get("end_sec", a["start_sec"]), 1) for a, b in zip(segs, segs[1:])]
@@ -160,7 +214,7 @@ def _fast_prompt(session, q, segs, earlier, typed, thread, grade, latency, brows
           "for Pinecone): read each as what the candidate most likely said, given the question, the resume and the job. "
           "Never quote, ask about or mark them down for a likely mis-hearing: not in the reply, the follow-up or the "
           "check question; those must be about the substance of what they said."
-        + _steps(session, q, earlier, typed, thread, grade, "(the transcribed reply above")
+        + _steps(session, q, earlier, typed, thread, grade, "(the transcribed reply above", quick)
         + "\n\n" + TEXT_INTEGRITY_STEP
         .replace("{latency}", f" (They started answering {latency:.0f} s after the question.)" if latency is not None else "")
         .replace("{model}", _model_answer(q))
@@ -235,3 +289,20 @@ def typed_integrity(session, q, typed, browser=""):
         + "Score ai_like 0-100: " + AI_LIKE_RULE + "\nnote = a few words on why."
     )
     return call(prompt, TYPED_CHECK)
+
+
+# ---------------------------------------------------------------- a short typed remark (not an answer)
+TYPED_TURN = {"type": "object", "properties": {"kind": {"type": "string", "enum": TURN_KINDS}, "reply": {"type": "string"},
+                                               "emote": {"type": "string", "enum": EMOTES}},
+              "required": ["kind", "reply"]}
+
+
+def typed_turn(q, text, recent=""):
+    """A short line typed into the answer box with no speech ("Did you ask this question earlier?"): what kind of
+    reply it is and what the interviewer says back, like a spoken one (TURN_RULES). -> {kind, reply, emote?}."""
+    prompt = (
+        f"{recent}\nTHE QUESTION ON THE TABLE: {q.get('spoken') or q.get('question')}\n"
+        f"THE CANDIDATE TYPED THIS INTO THE ANSWER BOX (and said nothing): {text!r}\n\n" + TURN_RULES + EMOTE_RULE
+        + "\nIt was typed, so there's nothing garbled about it: unclear only if it's meaningless."
+    )
+    return call(prompt, TYPED_TURN)

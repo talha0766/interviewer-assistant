@@ -42,7 +42,7 @@ export async function renderIntegrity(el, sid) {
       ${d.spots.map((x) => `<li><b>${x.n}× glances to the same spot</b> (${esc(x.text)}) · ${SRC[x.src] || x.src}
         · at ${x.times.map(mmss).join(", ")}</li>`).join("")}
       ${d.counts.map((c) => `<li>${esc(c.label)}: ${c.n}</li>`).join("")}
-      ${d.sides.map((x) => `<li>Repeated glances or look-aways to the ${esc(x.dir)}: ${x.n}</li>`).join("")}
+      ${d.sides.map((x) => `<li>Repeated glances or look-aways ${["left", "right"].includes(x.dir) ? "to the " : ""}${esc(x.dir)}: ${x.n}</li>`).join("")}
       ${d.both ? `<li>Seen by both the meeting video and the camera link: ${d.both}</li>` : ""}
     </ul>
     ${answers}

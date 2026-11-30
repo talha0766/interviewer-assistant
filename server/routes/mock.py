@@ -1,11 +1,14 @@
 """Mock interview API: the avatar asks, the person practising answers (spoken and/or typed), coding problems.
 The answer itself is handled in routes/mock_answer.py (registered here, so its endpoint is still "mock.answer")."""
+import os
+import re
 import time
 
 from flask import Blueprint, g, jsonify, request
 
 from .. import ai, db
-from ..services import access, coding_bank, console, coverage, history, mock, rounds, voice_ahead
+from ..services import turns as turn_step
+from ..services import access, answer_checks, coding_bank, console, coverage, grading, history, mock, rounds, voice_ahead
 from .common import body, err, need_session, own_question
 
 bp = Blueprint("mock", __name__, url_prefix="/api/mock")
@@ -52,8 +55,115 @@ def ask(sid):
 def said(sid):
     """JSON {text}: what the interviewer is saying right now (sent by the page for every voice, including the 2D
     cartoon's in-browser one), printed in the terminal next to the candidate's answers."""
-    console.line(sid, "Interviewer", (body().get("text") or "")[:4000])
+    b = body()
+    if b.get("note"):                     # (the candidate cut in while she was speaking)
+        print(f"[mock {sid}] {b.get('text')}", flush=True)
+        return ("", 204)
+    console.line(sid, "Interviewer", (b.get("text") or "")[:4000])
     return ("", 204)
+
+
+SKIP_HOW = {"button": "pressed Skip", "silent": "said nothing, so the interviewer moved on",
+            "said": "asked to skip it"}
+
+
+@bp.post("/<int:sid>/skipped")
+def skipped(sid):
+    """JSON {question_id, how: button|silent|said, t, typed?}: the candidate moved on without answering (the Skip
+    button, or silence after two nudges, which never reach /answer). Recorded like a spoken "skip": graded as not
+    answered (0/5) and marked skipped for the report, plus a transcript line, so the notes and the scorecard know.
+    Anything typed in the box so far is kept with it. Not over an answer already graded."""
+    need_session(sid)
+    b = body()
+    q = own_question(sid, b.get("question_id"))
+    if not q:
+        return jsonify({"error": "question not found"}), 404
+    if q.get("evaluation"):
+        return jsonify({"kept": True})
+    how = b.get("how") if b.get("how") in SKIP_HOW else "button"
+    typed = (b.get("typed") or "").strip()[:20000]
+    what = "coding problem" if q.get("coding") else "question"
+    ev = {"status": "not_answered", "score": 0, "verdict": "not_answered", "skipped": how,
+          "summary": f"Skipped the {what}: {SKIP_HOW[how]}, without answering."
+                     + (" Something was typed in the answer box first (kept with the question)." if typed else ""),
+          "covered_points": [], "missed_points": [], "inaccuracies": [], "depth_signals": [],
+          "suggested_followup": "", "followup_model_answer": "", "followup_key_points": [], "evidence_ids": [],
+          "coaching": [], "better_answer": ""}
+    # pressed Skip after already answering it ("I didn't have latency issues, but I'd use dense embeddings", then
+    # "go on", then Skip): what they said is graded, not a 0
+    said = [t["said"] for t in q.get("turns") or [] if t.get("kind") in turn_step.ANSWERISH
+            and len(re.findall(r"[A-Za-z]{3,}", t.get("said") or "")) >= 10]
+    if said and not q.get("coding"):
+        try:
+            got = ai.evaluate_answer(history.session(sid), q, "What the candidate said on this question:\n" + "\n".join(said)
+                                     + "\n(They then moved on with the Skip button: grade what they said.)", True,
+                                     practice=True, thread=grading.thread(sid, q))
+            if got:
+                ev = {**got, "skipped": "after_answer"}
+        except Exception as e:
+            print(f"[mock {sid}] couldn't grade what was said before Skip ({str(e)[:80]}): recorded as skipped", flush=True)
+    t = float(b.get("t") or 0)
+    db.add_segments(sid, [{"speaker": "Candidate", "text": f"[skipped the {what}: {SKIP_HOW[how]}]"
+                                                         + (f"\n[typed before skipping]\n{typed}" if typed else ""),
+                           "t_start": t}], "mock")
+    db.update_question(qid := q["id"], evaluation=ev,
+                       attempts=(q.get("attempts") or []) + [{"at": time.time(), "answer": "", "typed": typed,
+                                                              "evaluation": ev, "skipped": how}])
+    print(f"[mock {sid}] Candidate skipped the {what} ({SKIP_HOW[how]})" + (", with something typed" if typed else ""), flush=True)
+    return jsonify({"evaluation": ev, "question_id": qid})
+
+
+THEIRS_MAX = 3            # questions from the candidate at the end, at most
+
+
+# "No", "I'm good", "that's all, thanks": no more questions (not "No, but what about...?")
+NO_MORE = re.compile(r"^\W*(no|nope|nah|nothing|not really|none|i'?m good|i'?m fine|i'?m all set|i think i'?m good|"
+                     r"that'?s (all|it)|all good)\b(?!.*\b(but|what|how|why|when|where|who|which|can|could|is|are|do|does)\b)[^?]*$", re.I)
+
+
+@bp.post("/<int:sid>/their_question")
+def their_question(sid):
+    """Multipart audio and/or typed text: what the candidate said when asked "do you have any questions for me?",
+    and n (how many they've asked). -> {done, reply, said}. Answered from the job description and company
+    information (ai.answer_their_question); in the transcript, not graded. done once they have no more, or after
+    THEIRS_MAX."""
+    s = need_session(sid)
+    fs, typed = request.files.get("audio"), (request.form.get("typed") or "").strip()[:2000]
+    n = int(request.form.get("n") or 0)
+    t = float(request.form.get("offset") or 0)
+    said = typed
+    if fs and not said:
+        raw = fs.read()
+        ext = os.path.splitext(fs.filename or "")[1].lower() or ".webm"
+        try:
+            segs = ai.transcribe(s, ai.to_flac(raw, ext), "audio/flac", "candidate", db.transcript_text(sid, last_n=4))
+            said = " ".join(x["text"].strip() for x in segs if x.get("text")).strip()
+        except Exception as e:
+            print(f"[mock {sid}] couldn't hear their question ({str(e)[:100]})", flush=True)
+            return jsonify({"done": False, "reply": "Sorry, I didn't catch that. Could you say it again?", "said": ""})
+    if not said:
+        return jsonify({"done": False, "reply": "Sorry, I didn't catch that. Could you say it again?", "said": ""})
+    if NO_MORE.match(turn_step.straight(said)) and len(said.split()) <= 8:   # "No. I'm good.": no model call, no wait
+        db.add_segments(sid, [{"speaker": "Candidate", "text": said, "t_start": t}], "mock")
+        print(f"[mock {sid}] Candidate's question: {said[:120]} (none)", flush=True)
+        return jsonify({"done": True, "reply": "", "said": said})
+    so_far = "\n".join(f"{x['speaker']}: {x['text']}" for x in db.get_segments(sid)[-2 * THEIRS_MAX:]
+                       if x.get("t_start", 0) >= float(request.form.get("since") or 0)) if n else ""
+    try:
+        out = ai.answer_their_question(s, said, so_far, request.form.get("interviewer") or "Emma")
+    except Exception as e:
+        print(f"[mock {sid}] couldn't answer their question ({str(e)[:100]})", flush=True)
+        out = {"done": False, "reply": "That's a good question for the hiring team. They'll follow up with you on it."}
+    done = out["done"] or n + 1 >= THEIRS_MAX
+    reply = out["reply"]
+    if n + 1 >= THEIRS_MAX and not out["done"]:      # the last one: answer it, then close
+        reply = re.sub(r"\s*(anything else|is there anything else|what else)[^.?!]*\?\s*$", "", reply, flags=re.I).strip()
+    rows = [{"speaker": "Candidate", "text": said, "t_start": t}]
+    if reply:
+        rows.append({"speaker": "Interviewer", "text": reply, "t_start": t + 1})
+    db.add_segments(sid, rows, "mock")
+    print(f"[mock {sid}] Candidate's question: {said[:120]}", flush=True)   # (her reply: logged when she says it)
+    return jsonify({"done": done, "reply": reply, "said": said})
 
 
 @bp.post("/<int:sid>/warmup")
@@ -94,6 +204,9 @@ def start_round(sid):
     return jsonify({"rounds": len(r["items"])})
 
 
+NEXT_WAIT_S = 3
+
+
 @bp.post("/<int:sid>/next")
 def next_question(sid):
     """The interviewer decides what to ask next from the coverage tracker. JSON {asked: [question ids asked in
@@ -103,7 +216,7 @@ def next_question(sid):
     asked = set((body().get("asked") or []))
     qs = db.get_questions(sid)
     try:
-        items = coverage.current(sid)["items"]
+        items = coverage.current(sid, at_most=NEXT_WAIT_S)["items"]   # (live: not 10 s of "One moment.")
     except Exception as e:
         print(f"[mock] coverage unavailable ({e}); using the prepared order", flush=True)
         items = []
@@ -123,9 +236,11 @@ def coding(sid):
     need_session(sid)
     s = history.session(sid)
     b = body()
-    done = [q.get("title") for q in db.get_questions(sid) if q.get("coding")] + history.past_coding_titles(sid)
+    have = db.get_questions(sid)
+    done = [q.get("title") for q in have if q.get("coding")] + history.past_coding_titles(sid)
+    spoken = [q["question"] for q in have if not q.get("coding")]     # (not the same task as a spoken question)
     try:
-        p = ai.generate_coding_problem(s, done, b.get("difficulty") or "medium", b.get("focus") or "")
+        p = ai.generate_coding_problem(s, done, b.get("difficulty") or "medium", b.get("focus") or "", spoken)
     except Exception as e:                           # the AI is busy: a built-in problem, so the round still happens
         p = coding_bank.pick(b.get("difficulty") or "medium", done)
         if not p:
@@ -146,6 +261,36 @@ def screen_code(sid):
         return jsonify(code=ai.read_code(f.read(), f.mimetype or "image/png"))
     except Exception as e:
         return err(e)
+
+
+@bp.post("/<int:sid>/turn_note")
+def turn_note(sid):
+    """JSON {question_id, kind, said, reply, t}: a short question to her, seen while the answer was still being
+    recorded (flow.js onPeek) and answered at once: into the transcript and the question's turns, like any reply."""
+    need_session(sid)
+    b = body()
+    q = own_question(sid, b.get("question_id"))
+    said, reply = (b.get("said") or "").strip()[:2000], (b.get("reply") or "").strip()[:1000]
+    if not q or not said:
+        return jsonify({"error": "need question_id and said"}), 400
+    t = float(b.get("t") or 0)
+    db.add_segments(sid, [{"speaker": "Candidate", "text": said, "t_start": t},
+                          *([{"speaker": "Interviewer", "text": reply, "t_start": t + 1}] if reply else [])], "mock")
+    db.update_question(q["id"], turns=(q.get("turns") or []) + [{"kind": b.get("kind") or "clarify", "said": said,
+                                                                 "reply": reply, "at": time.time()}])
+    return jsonify({"ok": True})
+
+
+@bp.post("/<int:sid>/late_check")
+def late_check(sid):
+    """A check question found after the reply (the answer sounded read out when Gemini listened): asked before the
+    next main question. -> {check: {question, lead}, question_id} or {}"""
+    need_session(sid)
+    lc = answer_checks.take_late_check(sid)
+    if not lc:
+        return jsonify({})
+    voice_ahead.make(sid, (body() or {}).get("voice"), lc["lead"] + lc["question"])
+    return jsonify({"check": {"question": lc["question"], "lead": lc["lead"]}, "question_id": lc["qid"]})
 
 
 from . import mock_answer  # noqa: E402  (the answer handler, kept in its own file)

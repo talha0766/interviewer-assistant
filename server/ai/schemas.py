@@ -306,6 +306,8 @@ SUMMARY = {
 
 # The mock interviewer's turn step: what kind of reply did the candidate just give, and what to say back.
 TURN_KINDS = ["answer", "clarify", "repeat", "think", "check", "unfinished", "meta", "dont_know", "skip", "unclear"]
+# The interviewer's visible reaction as it replies (the 3D avatar acts it out, static/avatar3d/js/avatar_th.js emote()).
+EMOTES = ["none", "nod", "smile", "thinking", "thumbup", "ok", "index", "shrug", "handup"]
 
 # One call for a spoken mock answer: transcribe it, decide what kind of reply it is, and grade it if it's an answer.
 # Integrity signals heard in one spoken reply, each 0-100 = how likely (flags for a human to review, never verdicts).
@@ -328,10 +330,12 @@ HEARD = {
         "segments": SEGMENTS["properties"]["segments"],
         "kind": {"type": "string", "enum": TURN_KINDS},
         "reply": STR,
+        "aside": STR,                            # an answer with a question to the interviewer in it: her reply first
+        "emote": {"type": "string", "enum": EMOTES},
         "evaluation": ANSWER_EVAL_PRACTICE,      # only for kind "answer" (and "skip": graded as not answered)
         "integrity": HEARD_INTEGRITY,
     },
-    "required": ["segments", "kind", "reply", "integrity"],
+    "required": ["segments", "kind", "reply", "integrity"],   # (emote: optional, none if left out)
 }
 
 # The scorecard with the skills report folded in (one call at the end instead of two).
