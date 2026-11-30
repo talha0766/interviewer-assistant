@@ -9,7 +9,6 @@
 # Leave it running during the interview; Control+C closes the tunnel.
 
 
-#bash ~/Desktop/update_app.sh ~/Desktop/bot_update.zip
 #cd ~/Desktop/interviewer_assistant_mock_v2 && bash tunnel.sh
 PORT="${1:-5050}"
 command -v cloudflared >/dev/null || { echo "cloudflared isn't installed: brew install cloudflared"; exit 1; }
